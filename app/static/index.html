@@ -2,63 +2,122 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1016">
 <title>Quizzy</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 560px; margin: 0 auto; padding: 16px; background: #f6f5f2; color: #222; }
-  header { display: flex; justify-content: space-between; font-size: 14px; color: #666; }
-  #category { text-transform: uppercase; letter-spacing: .05em; font-size: 12px; color: #888; margin-top: 24px; }
-  h1 { font-size: 22px; line-height: 1.3; }
-  button { font: inherit; padding: 14px; border-radius: 10px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+  :root {
+    color-scheme: dark;
+    --bg: #0e1016; --card: #171a22; --card-2: #1f2330; --line: #2a2f3d;
+    --text: #e8eaf0; --muted: #8b91a3; --accent: #8b7bff; --accent-2: #5fd4c4;
+    --right: #34c77b; --wrong: #ff5c6c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: radial-gradient(1200px 600px at 50% -200px, #2a2160 0%, var(--bg) 60%) fixed, var(--bg);
+  }
+  main { max-width: 560px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px 40px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .logo { font-weight: 800; font-size: 22px; letter-spacing: -.02em;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .chip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--muted); }
+  .chip b { color: var(--text); }
+
+  button { font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--card-2);
+    border-radius: 14px; padding: 12px 14px; transition: transform .08s, background .15s, border-color .15s; }
+  button:not(:disabled):active { transform: scale(.98); }
   button:disabled { cursor: default; }
-  #options button { display: block; width: 100%; text-align: left; margin: 8px 0; }
-  #options button.right { background: #c8f0cf; border-color: #3a9a4b; }
-  #options button.wrong { background: #f7c9c9; border-color: #c43c3c; }
-  #result { margin-top: 16px; padding: 14px; background: #fff; border-radius: 10px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-  .row button { flex: 1; }
-  #next { background: #222; color: #fff; }
-  details { margin-top: 12px; background: #fff; border-radius: 10px; padding: 10px 14px; }
-  summary { cursor: pointer; color: #555; }
-  #cats label { display: inline-block; margin: 6px 12px 0 0; }
-  #history li { margin: 10px 0; }
-  #history small { color: #888; }
-  .link { background: none; border: none; padding: 0; color: #666; text-decoration: underline; font-size: 14px; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 20px; box-shadow: 0 10px 30px #0006; }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--accent-2); background: #5fd4c41a; border-radius: 999px; padding: 3px 10px; }
+  h1 { font-size: 22px; line-height: 1.35; margin: 12px 0 18px; }
+
+  #options { display: grid; gap: 10px; }
+  #options button { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; padding: 14px; }
+  #options button:not(:disabled):hover { border-color: var(--accent); background: #8b7bff14; }
+  #options .letter { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+    background: var(--bg); color: var(--muted); font-weight: 700; font-size: 14px; }
+  #options button.right { border-color: var(--right); background: #34c77b22; }
+  #options button.right .letter { background: var(--right); color: #06210f; }
+  #options button.wrong { border-color: var(--wrong); background: #ff5c6c22; }
+  #options button.wrong .letter { background: var(--wrong); color: #2a0509; }
+  #options button.dim { opacity: .45; }
+
+  .ghost { background: none; border-color: transparent; color: var(--muted); width: 100%; margin-top: 8px; }
+  .ghost:hover { color: var(--text); }
+
+  #result { margin-top: 16px; border-left: 4px solid var(--right); animation: pop .2s ease-out; }
+  #result.bad { border-left-color: var(--wrong); }
+  #verdict { font-size: 20px; font-weight: 700; }
+  #explanation { color: #c9cdd8; margin: 8px 0 16px; }
+  .row { display: flex; gap: 10px; margin-top: 10px; }
+  .row > button { flex: 1; }
+  .vote.picked { border-color: var(--accent); background: #8b7bff2a; }
+  .claude { background: #d977571f; border-color: #d9775766; }
+  #next { background: linear-gradient(90deg, var(--accent), #6f8bff); border: none; color: #fff; font-weight: 700; padding: 14px; }
+
+  details { margin-top: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; }
+  summary { cursor: pointer; color: var(--muted); font-weight: 600; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "▾"; float: right; transition: transform .15s; }
+  details[open] summary::after { transform: rotate(180deg); }
+  summary small { font-weight: 400; }
+  #cats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  #cats label { cursor: pointer; }
+  #cats input { position: absolute; opacity: 0; }
+  #cats span { display: inline-block; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card-2); font-size: 14px; }
+  #cats input:checked + span { border-color: var(--accent); background: #8b7bff2a; color: #fff; }
+  #cats input:focus-visible + span { outline: 2px solid var(--accent); }
+  #history { list-style: none; padding: 0; margin: 8px 0 0; }
+  #history li { padding: 10px 0; border-top: 1px solid var(--line); }
+  #history li:first-child { border-top: none; }
+  #history small { display: block; color: var(--muted); margin-top: 2px; }
+
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<header>
-  <span>Playing as <b id="player"></b> <button class="link" id="rename">change</button></span>
-  <span id="score">0 / 0</span>
-</header>
+<main>
+  <header>
+    <span class="logo">Quizzy</span>
+    <span class="chip">Score <b id="score">0 / 0</b></span>
+  </header>
 
-<details>
-  <summary>Categories <small>(none ticked = all)</small></summary>
-  <div id="cats"></div>
-</details>
-<details id="historyBox">
-  <summary>Last 5 questions</summary>
-  <ol id="history"></ol>
-</details>
+  <section class="card">
+    <span class="pill" id="category" hidden></span>
+    <h1 id="question">Loading…</h1>
+    <div id="options"></div>
+    <button class="ghost" id="skip" hidden>Skip this question</button>
+  </section>
 
-<div id="category"></div>
-<h1 id="question">Loading…</h1>
-<div id="options"></div>
-<div class="row" id="pre"><button id="skip">Skip</button></div>
+  <section class="card" id="result" hidden aria-live="polite">
+    <div id="verdict"></div>
+    <p id="explanation"></p>
+    <div class="row">
+      <button class="vote" id="up" aria-label="Good question">👍</button>
+      <button class="vote" id="down" aria-label="Bad question">👎</button>
+    </div>
+    <div class="row">
+      <button class="claude" id="share">Share to Claude</button>
+      <button class="claude" id="claude">Open in Claude</button>
+    </div>
+    <div class="row"><button id="next">Next question →</button></div>
+  </section>
 
-<div id="result" hidden>
-  <b id="verdict"></b>
-  <p id="explanation"></p>
-  <div class="row">
-    <button id="up" aria-label="Good question">👍</button>
-    <button id="down" aria-label="Bad question">👎</button>
-  </div>
-  <div class="row">
-    <button id="share">Share to Claude</button>
-    <button id="claude">Open in Claude</button>
-  </div>
-  <div class="row"><button id="next">Next question</button></div>
-</div>
+  <details>
+    <summary>Categories <small>· none picked = all</small></summary>
+    <div id="cats"></div>
+  </details>
+  <details id="historyBox">
+    <summary>Last 5 questions</summary>
+    <ol id="history"></ol>
+  </details>
+</main>
 
 <script>
 // The prompt sent to Claude for "more context". Edit freely.
@@ -74,47 +133,15 @@ Explanation given: ${explanation}
 Give me more context: the background behind this, why it is true, a few surprising related facts, and one thing worth reading or watching if I want to go deeper. Keep it conversational and fairly short.`;
 
 const $ = id => document.getElementById(id);
+// No sign-in: each device gets a random ID, used for "don't repeat" and history.
+// randomUUID only exists on HTTPS/localhost, hence the fallback for plain-http LAN access.
 let player = localStorage.getItem("player");
+if (!player) {
+  player = crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36);
+  localStorage.setItem("player", player);
+}
 let q = null, last = null, right = 0, total = 0;
 let chosen = JSON.parse(localStorage.getItem("categories") || "[]");
-
-async function loadCategories() {
-  const all = await api("/api/categories");
-  chosen = chosen.filter(c => all.includes(c));  // drop categories that no longer exist
-  $("cats").innerHTML = "";
-  all.forEach(c => {
-    const label = document.createElement("label"), box = document.createElement("input");
-    box.type = "checkbox"; box.checked = chosen.includes(c);
-    box.onchange = () => {
-      chosen = box.checked ? [...chosen, c] : chosen.filter(x => x !== c);
-      localStorage.setItem("categories", JSON.stringify(chosen));
-      load();
-    };
-    label.append(box, " " + c);
-    $("cats").appendChild(label);
-  });
-}
-
-async function loadHistory() {
-  if (!$("historyBox").open || !player) return;
-  const items = await api("/api/history?player=" + encodeURIComponent(player));
-  $("history").innerHTML = items.length ? "" : "<li>Nothing yet.</li>";
-  const mark = { right: "✅", wrong: "❌", skip: "⏭️" };
-  items.forEach(h => {
-    const li = document.createElement("li");
-    li.append(`${mark[h.result]} ${h.question}`, document.createElement("br"));
-    const s = document.createElement("small");
-    s.textContent = `${h.category} · Answer: ${h.answer} · ${h.explanation}`;
-    li.appendChild(s);
-    $("history").appendChild(li);
-  });
-}
-
-function askName() {
-  const name = (prompt("Your name?", player || "") || "").trim().slice(0, 40);
-  if (name) { player = name; localStorage.setItem("player", name); }
-  $("player").textContent = player || "?";
-}
 
 async function api(path, body) {
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
@@ -122,18 +149,54 @@ async function api(path, body) {
   return res.json();
 }
 
+async function loadCategories() {
+  const all = await api("/api/categories");
+  chosen = chosen.filter(c => all.includes(c));  // drop categories that no longer exist
+  $("cats").innerHTML = "";
+  all.forEach(c => {
+    const label = document.createElement("label"), box = document.createElement("input"), span = document.createElement("span");
+    box.type = "checkbox"; box.checked = chosen.includes(c);
+    box.onchange = () => {
+      chosen = box.checked ? [...chosen, c] : chosen.filter(x => x !== c);
+      localStorage.setItem("categories", JSON.stringify(chosen));
+      load();
+    };
+    span.textContent = c;
+    label.append(box, span);
+    $("cats").appendChild(label);
+  });
+}
+
+async function loadHistory() {
+  if (!$("historyBox").open) return;
+  const items = await api("/api/history?player=" + encodeURIComponent(player));
+  $("history").innerHTML = items.length ? "" : "<li>Nothing yet.</li>";
+  const mark = { right: "✅", wrong: "❌", skip: "⏭️" };
+  items.forEach(h => {
+    const li = document.createElement("li"), s = document.createElement("small");
+    li.textContent = `${mark[h.result]} ${h.question}`;
+    s.textContent = `${h.category} · Answer: ${h.answer} · ${h.explanation}`;
+    li.appendChild(s);
+    $("history").appendChild(li);
+  });
+}
+
 async function load() {
-  $("result").hidden = true; $("pre").hidden = false; $("options").innerHTML = "";
+  $("result").hidden = true; $("options").innerHTML = "";
   try {
     const params = new URLSearchParams({ player });
     chosen.forEach(c => params.append("category", c));
     q = await api("/api/question?" + params);
-  } catch (e) { $("question").textContent = e.message; $("category").textContent = ""; return; }
-  $("category").textContent = q.category;
+  } catch (e) {
+    $("question").textContent = e.message; $("category").hidden = $("skip").hidden = true; return;
+  }
+  $("category").textContent = q.category; $("category").hidden = false;
   $("question").textContent = q.question;
+  $("skip").hidden = false;
   q.options.forEach((opt, i) => {
-    const b = document.createElement("button");
-    b.textContent = opt;
+    const b = document.createElement("button"), letter = document.createElement("span");
+    letter.className = "letter"; letter.textContent = "ABCDEF"[i];
+    b.append(letter, opt);
     b.onclick = () => choose(i);
     $("options").appendChild(b);
   });
@@ -143,14 +206,15 @@ async function choose(i) {
   const buttons = [...$("options").children];
   buttons.forEach(b => b.disabled = true);
   last = await api("/api/answer", { player, question_id: q.id, choice: i });
-  buttons[last.answer_index].classList.add("right");
-  if (!last.correct) buttons[i].classList.add("wrong");
+  buttons.forEach((b, j) => b.classList.add(j === last.answer_index ? "right" : j === i ? "wrong" : "dim"));
   total++; if (last.correct) right++;
   $("score").textContent = `${right} / ${total}`;
-  $("verdict").textContent = last.correct ? "Right! 🎉" : "Wrong 😬";
+  $("verdict").textContent = last.correct ? "Right! 🎉" : "Not quite 😬";
+  $("result").classList.toggle("bad", !last.correct);
   $("explanation").textContent = last.explanation;
-  $("up").disabled = $("down").disabled = false;
-  $("pre").hidden = true; $("result").hidden = false;
+  document.querySelectorAll(".vote").forEach(b => { b.disabled = false; b.classList.remove("picked"); });
+  $("skip").hidden = true; $("result").hidden = false;
+  $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
   loadHistory();
 }
 
@@ -162,13 +226,14 @@ async function vote(v) {
 const claudeText = () => CLAUDE_PROMPT(q, q.options[last.answer_index], last.explanation);
 
 $("skip").onclick = async () => { await vote("skip"); load(); };
-$("up").onclick = $("down").onclick = async e => {
-  $("up").disabled = $("down").disabled = true;
-  await vote(e.currentTarget.id);
-};
-$("next").onclick = load;
-$("rename").onclick = () => { askName(); loadHistory(); };
+document.querySelectorAll(".vote").forEach(b => b.onclick = async () => {
+  document.querySelectorAll(".vote").forEach(x => x.disabled = true);
+  b.classList.add("picked");
+  await vote(b.id);
+});
+$("next").onclick = () => { load(); window.scrollTo({ top: 0, behavior: "smooth" }); };
 $("historyBox").ontoggle = loadHistory;
+$("claude").onclick = () => window.open("https://claude.ai/new?q=" + encodeURIComponent(claudeText()), "_blank");
 // Share sheet: pick the Claude app on iOS. Falls back to the claude.ai link.
 $("share").onclick = async () => {
   if (navigator.share) {
@@ -177,12 +242,9 @@ $("share").onclick = async () => {
   }
   $("claude").onclick();
 };
-$("claude").onclick = () => window.open("https://claude.ai/new?q=" + encodeURIComponent(claudeText()), "_blank");
 
-if (!player) askName();
-$("player").textContent = player || "?";
 loadCategories().catch(() => {});
-if (player) load(); else $("question").textContent = "Tap “change” to enter your name.";
+load();
 </script>
 </body>
 </html>

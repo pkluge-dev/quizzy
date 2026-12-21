@@ -4,10 +4,10 @@ A small private quiz for friends and family. FastAPI + SQLite + one HTML page, b
 
 ## Setup
 
-1. `docker compose up -d --build` (app listens on port 8000)
+1. `docker compose up -d --build` (app listens on port 8080)
 2. In your existing Cloudflare tunnel (Zero Trust → Networks → Tunnels → your tunnel → Public hostname), add a hostname
-   pointing to the app: `http://localhost:8000` if cloudflared runs directly on the server,
-   or `http://<server-LAN-IP>:8000` if cloudflared runs in its own Docker container.
+   pointing to the app: `http://localhost:8080` if cloudflared runs directly on the server,
+   or `http://<server-LAN-IP>:8080` if cloudflared runs in its own Docker container.
 3. Generate questions with your own Claude account. On the server (outside Docker), with the
    [Claude CLI](https://code.claude.com) installed and logged in (`claude`, then `/login`), in this folder:
    `python3 generate.py --per-category 10`
@@ -26,7 +26,7 @@ Back it up by copying the file.
 
 ## Playing
 
-- Each player enters a name (stored on the device). Questions you've answered or skipped aren't repeated until you've seen them all.
+- No sign-in: each device gets a random player ID automatically. Questions you've answered or skipped on that device aren't repeated until you've seen them all.
 - 👍 / 👎 / Skip are shared votes: liked questions and categories come up more often, disliked/skipped ones less.
 - **Share to Claude** opens the iOS share sheet (pick the Claude app); **Open in Claude** opens claude.ai with the prompt prefilled.
   The prompt lives at the top of the script in `app/static/index.html` (rebuild after editing).
