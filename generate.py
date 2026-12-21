@@ -2,7 +2,10 @@
 and add them to the database. Standard library only: run it on the server, not in the container.
 
 Usage: python3 generate.py [--per-category 10] [--config quiz_config.md]
-       python3 generate.py --rate    # give a difficulty to questions that don't have one yet
+       python3 generate.py --rate        # give a difficulty to questions that don't have one yet
+       python3 generate.py --fix-links   # look up a working source link for questions without one
+Haiku may use web search and web fetch (nothing else) to find sources; new questions without a
+working source link are dropped.
 Needs the `claude` CLI installed and logged in (run `claude` once and /login).
 """
 import argparse
@@ -40,6 +43,16 @@ SCHEMA = {
 
 DIFFICULTY_SCALE = ("difficulty: 1 = easy (most adults know it), 2 = medium (general knowledge, needs some "
                     "thought), 3 = hard (enthusiast knowledge, but still fair to guess)")
+
+LINKS_SCHEMA = {
+    "type": "object",
+    "properties": {"links": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}, "source": {"type": "string"}, "source_url": {"type": "string"}},
+        "required": ["id", "source", "source_url"],
+    }}},
+    "required": ["links"],
+}
 
 RATE_SCHEMA = {
     "type": "object",
@@ -99,12 +112,13 @@ def link_exists(url):
         return False
 
 
-def ask_claude(claude, prompt, schema, key):
-    """Returns the list under `key` in Haiku's structured output, or None if the CLI call failed."""
-    proc = subprocess.run(
-        [claude, "-p", "--model", "haiku", "--output-format", "json", "--json-schema", json.dumps(schema)],
-        input=prompt, capture_output=True, text=True, encoding="utf-8",
-    )
+def ask_claude(claude, prompt, schema, key, web=False):
+    """Returns the list under `key` in Haiku's structured output, or None if the CLI call failed.
+    With web=True Haiku can search and open web pages (and use no other tool) to find real sources."""
+    cmd = [claude, "-p", "--model", "haiku", "--output-format", "json", "--json-schema", json.dumps(schema)]
+    if web:
+        cmd += ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"]
+    proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8")
     try:
         out = json.loads(proc.stdout)
     except json.JSONDecodeError:
@@ -141,11 +155,44 @@ def rate_existing(claude, batch_size=40):
         print(f"batch {start // batch_size + 1}: rated {len(good)} of {len(batch)}")
 
 
+def fix_links(claude, batch_size=10):
+    """Looks up a working source link (with web search) for questions stored without one."""
+    with closing(db()) as con:
+        rows = con.execute("SELECT id, question, options, answer_index, source FROM questions"
+                           " WHERE source_url = ''").fetchall()
+    print(f"{len(rows)} questions without a link")
+    fixed = 0
+    for start in range(0, len(rows), batch_size):
+        batch = rows[start:start + batch_size]
+        prompt = (
+            "For each quiz question below, use web search to find a credible web page (encyclopedia, official, "
+            "museum, scientific or major news site; not blogs or forums) that confirms the answer. Open it to "
+            "check it really says so. Return its exact https URL in source_url and a short name in source "
+            "(e.g. 'Encyclopaedia Britannica: Cheetah'). If you can't find one, return an empty source_url.\n\n"
+            + "\n".join(f"{r['id']}: {r['question']} | answer: {json.loads(r['options'])[r['answer_index']]}"
+                        f" | suggested source: {r['source'] or '-'}" for r in batch)
+        )
+        links = ask_claude(claude, prompt, LINKS_SCHEMA, "links", web=True)
+        if links is None:
+            print(f"batch {start // batch_size + 1}: failed")
+            continue
+        ids = {r["id"] for r in batch}
+        found = [(str(x.get("source") or "").strip(), x["source_url"].strip(), x["id"]) for x in links
+                 if isinstance(x, dict) and x.get("id") in ids and isinstance(x.get("source_url"), str)]
+        good = [(src, url, qid) for src, url, qid in found if src and link_exists(url.strip())]
+        with closing(db()) as con, con:
+            con.executemany("UPDATE questions SET source = ?, source_url = ? WHERE id = ?", good)
+        fixed += len(good)
+        print(f"batch {start // batch_size + 1}: {len(good)} of {len(batch)} now have a working link")
+    print(f"done: {fixed} of {len(rows)} fixed")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-category", type=int, default=10)
     ap.add_argument("--config", default="quiz_config.md")
     ap.add_argument("--rate", action="store_true", help="only rate the difficulty of unrated questions")
+    ap.add_argument("--fix-links", action="store_true", help="only look up links for questions without one")
     args = ap.parse_args()
 
     claude = shutil.which("claude")
@@ -153,6 +200,9 @@ def main():
         raise SystemExit("`claude` CLI not found: install Claude Code and log in first.")
     if args.rate:
         rate_existing(claude)
+        return
+    if args.fix_links:
+        fix_links(claude)
         return
     with open(args.config, encoding="utf-8") as f:
         directions, cats = parse_config(f.read())
@@ -170,8 +220,9 @@ def main():
             "with an interesting fact. Facts must be accurate and unambiguous: leave out anything you are unsure of.\n"
             "Every question needs a credible source that confirms the answer: `source` names it (e.g. "
             "'Encyclopaedia Britannica: Cheetah', 'NASA: Mars Facts', an official or museum site, a major "
-            "newspaper or reference work; not blogs or forums). `source_url` is the https link to that page, "
-            "only if you are confident it exists, otherwise an empty string. Only write questions you can source.\n"
+            "newspaper or reference work; not blogs or forums). `source_url` is the exact https link to that page: "
+            "use web search to find it and open it to check it confirms the answer. Questions without a working "
+            "link are thrown away, so only write questions you found a page for.\n"
             "Write every question in English and in German: question/options/explanation are English, "
             "question_de/options_de/explanation_de are the same question in natural German (not a stiff "
             "translation), with options_de in exactly the same order as options. Avoid wordplay that only "
@@ -181,29 +232,31 @@ def main():
         if existing:
             prompt += "\n\nThese questions already exist, do not repeat them:\n" + "\n".join(f"- {q}" for q in existing)
 
-        questions = ask_claude(claude, prompt, SCHEMA, "questions")
+        questions = ask_claude(claude, prompt, SCHEMA, "questions", web=True)
         if questions is None:
             print(f"{cat}: failed")
             continue
 
-        rows = []  # built before opening the DB so slow link checks don't lock it for the app
+        rows, no_link = [], 0  # built before opening the DB so slow link checks don't lock it for the app
         for q in questions:
             if not valid(q) or q["question"] in existing:
+                continue
+            url = str(q.get("source_url") or "").strip()
+            if not link_exists(url):  # a working source link is required
+                no_link += 1
                 continue
             # Shuffle (models like to put the right answer first), same order for both languages.
             order = list(range(len(q["options"])))
             random.shuffle(order)
-            url = str(q.get("source_url") or "").strip()
             rows.append((cat, q["question"], json.dumps([q["options"][j] for j in order]),
                          order.index(q["answer_index"]), q["explanation"].strip(),
                          q["question_de"].strip(), json.dumps([q["options_de"][j] for j in order]),
-                         q["explanation_de"].strip(), q["source"].strip(), url if link_exists(url) else "",
-                         q["difficulty"]))
+                         q["explanation_de"].strip(), q["source"].strip(), url, q["difficulty"]))
         with closing(db()) as con, con:
             con.executemany(
                 "INSERT INTO questions(category, question, options, answer_index, explanation, question_de,"
                 " options_de, explanation_de, source, source_url, difficulty) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
-        print(f"{cat}: added {len(rows)} ({sum(1 for r in rows if r[-2])} with a working link)")
+        print(f"{cat}: added {len(rows)}, dropped {no_link} without a working link")
 
 
 if __name__ == "__main__":
