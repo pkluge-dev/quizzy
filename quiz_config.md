@@ -28,7 +28,7 @@
 - Sports
 - Animals
 
-# Preferrences
+# Preferrences (these are general directions, not boundaries. You should still create questions for all related topics and categories)
 - Michelin / Gourmet Cooking and restaurants
 - London
 - Germany
