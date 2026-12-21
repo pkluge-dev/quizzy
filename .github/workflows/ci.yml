@@ -1,0 +1,31 @@
+# The server's deploy/update.sh only deploys a commit once this has passed for it.
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build --build-arg GIT_SHA=ci -t quizzy .
+
+      - name: Self-checks
+        run: docker run --rm quizzy python -W ignore test_app.py
+
+      - name: Smoke test
+        run: |
+          docker run -d --name app -p 8080:8080 quizzy
+          for i in $(seq 30); do curl -fsS localhost:8080/api/health && break; sleep 1; done
+          echo
+          curl -fsS localhost:8080/api/health | grep -q '"version":"ci"'
+          curl -fsS localhost:8080/ | grep -q 'Quizzy'
+          # Empty database: the API must say so, not crash.
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'localhost:8080/api/question?player=ci')" = 404
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs app || true

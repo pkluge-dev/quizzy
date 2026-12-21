@@ -1,3 +1,7 @@
 .env
 data/
 __pycache__/
+# Server-only additions (tunnel network); never committed
+docker-compose.override.yml
+# The server's record of a rolled-back commit
+.deploy-failed

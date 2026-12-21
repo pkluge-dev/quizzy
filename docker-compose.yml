@@ -1,8 +1,11 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}  # set by deploy/update.sh; reported by /api/health
     restart: unless-stopped
     volumes:
       - ./data:/app/data  # quiz.db lives here; generate.py on the host writes to the same file
     ports:
-      - "8080:8080"  # your existing cloudflared tunnel points here
+      - "8080:8080"  # local network access; the tunnel reaches the app over the Docker network

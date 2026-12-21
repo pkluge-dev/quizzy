@@ -28,7 +28,14 @@ def localized(q, lang):
     return q["question"], json.loads(q["options"]), q["explanation"]
 
 
+VERSION = os.environ.get("GIT_SHA", "dev")  # baked in at build time by deploy/update.sh
+
 app = FastAPI()
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "version": VERSION}
 
 
 @app.get("/api/categories")

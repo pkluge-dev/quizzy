@@ -83,4 +83,6 @@ assert not valid({**good, "source": " "}) and not valid({**good, "explanation": 
 assert not link_exists("") and not link_exists("javascript:alert(1)") and not link_exists("http://example.com")
 
 assert c.get("/").status_code == 200
+health = c.get("/api/health").json()
+assert health["ok"] and health["version"] == os.environ.get("GIT_SHA", "dev")
 print("ok")

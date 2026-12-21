@@ -4,6 +4,8 @@ A small private quiz for friends and family. FastAPI + SQLite + one HTML page, b
 
 ## Setup
 
+For the homeserver with hourly auto-updates from GitHub, follow [deploy/README.md](deploy/README.md) instead.
+
 1. `docker compose up -d --build` (app listens on port 8080)
 2. In your existing Cloudflare tunnel (Zero Trust → Networks → Tunnels → your tunnel → Public hostname), add a hostname
    pointing to the app: `http://localhost:8080` if cloudflared runs directly on the server,
