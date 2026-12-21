@@ -1,10 +1,11 @@
 # Directions
 
 - Write every question in English and German.
-- Audience: friends and family, mixed ages. Mostly medium difficulty, a few easy, some hard.
+- Audience: friends and family, older than 20. Mostly medium difficulty, a few easy, some hard.
 - Keep questions short enough to read on a phone.
 - Prefer fun, surprising facts over dry trivia.
-- question should be aimed towards starting small conversation and discussions about them 
+- question should be aimed towards starting small conversation and discussions about them
+- real learning factor should exist in those questions
 - no sexual or explicti content
 - refrain from asking for pure dates in history
 - no expert knowledge needed, but question can be above average knowledge level
