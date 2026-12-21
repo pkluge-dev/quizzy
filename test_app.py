@@ -46,6 +46,25 @@ assert c.post("/api/vote", json={"player": "a", "question_id": q["id"], "vote": 
 with db() as con:
     assert con.execute("SELECT ups FROM questions WHERE id=?", (q["id"],)).fetchone()[0] == 1
 
+
+def thumbs(qid):
+    with db() as con:
+        return tuple(con.execute("SELECT ups, downs FROM questions WHERE id=?", (qid,)).fetchone())
+
+
+# changing a vote moves it; voting again doesn't double count; "none" takes it back
+c.post("/api/vote", json={"player": "a", "question_id": q["id"], "vote": "up"})
+assert thumbs(q["id"]) == (1, 0)
+c.post("/api/vote", json={"player": "a", "question_id": q["id"], "vote": "down"})
+assert thumbs(q["id"]) == (0, 1)
+c.post("/api/vote", json={"player": "z", "question_id": q["id"], "vote": "down"})
+assert thumbs(q["id"]) == (0, 2)
+c.post("/api/vote", json={"player": "a", "question_id": q["id"], "vote": "none"})
+assert thumbs(q["id"]) == (0, 1)
+c.post("/api/vote", json={"player": "z", "question_id": q["id"], "vote": "none"})
+c.post("/api/vote", json={"player": "a", "question_id": q["id"], "vote": "up"})  # leave as before for later checks
+assert thumbs(q["id"]) == (1, 0)
+
 # history: newest first, with the correct answer
 h = c.get("/api/history?player=a").json()
 assert [x["result"] for x in h] == ["skip", "right"] and h[1]["text"]["en"]["answer"] == "y"

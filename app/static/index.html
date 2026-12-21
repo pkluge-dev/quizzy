@@ -295,7 +295,7 @@ async function choose(i) {
   $("score").textContent = `${right} / ${total}`;
   $("result").classList.toggle("bad", !last.correct);
   renderResult();
-  document.querySelectorAll(".vote").forEach(b => { b.disabled = false; b.classList.remove("picked"); });
+  showVote("none");
   $("skip").hidden = true; $("result").hidden = false;
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
   loadHistory();
@@ -343,10 +343,18 @@ $("skip").addEventListener("pointerdown", startHold);
 $("skip").addEventListener("keydown", startHold);
 ["pointerup", "pointerleave", "pointercancel", "keyup", "blur"].forEach(ev => $("skip").addEventListener(ev, cancelHold));
 $("skip").addEventListener("contextmenu", e => e.preventDefault());  // no long-press menu on phones
-document.querySelectorAll(".vote").forEach(b => b.onclick = async () => {
-  document.querySelectorAll(".vote").forEach(x => x.disabled = true);
-  b.classList.add("picked");
-  await vote(b.id);
+// 👍/👎 can be changed any time; tapping the picked one again takes the vote back.
+function showVote(v) {
+  document.querySelectorAll(".vote").forEach(x => {
+    x.classList.toggle("picked", x.id === v);
+    x.setAttribute("aria-pressed", x.id === v);
+  });
+}
+let voteQueue = Promise.resolve();  // sends votes in order, so fast taps can't arrive out of order
+document.querySelectorAll(".vote").forEach(b => b.onclick = () => {
+  const v = b.classList.contains("picked") ? "none" : b.id;
+  showVote(v);
+  voteQueue = voteQueue.then(() => vote(v)).catch(() => {});
 });
 $("next").onclick = () => { load(); window.scrollTo({ top: 0, behavior: "smooth" }); };
 $("historyBox").ontoggle = loadHistory;

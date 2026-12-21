@@ -111,17 +111,32 @@ def answer(a: Answer):
 class Vote(BaseModel):
     player: str = Field(min_length=1, max_length=40)
     question_id: int
-    vote: Literal["up", "down", "skip"]
+    vote: Literal["up", "down", "none", "skip"]  # "none" takes back a 👍/👎
+
+
+THUMB_COLS = {"up": "ups", "down": "downs"}
 
 
 @app.post("/api/vote")
 def vote(v: Vote):
-    col = {"up": "ups", "down": "downs", "skip": "skips"}[v.vote]
     with closing(db()) as con, con:
-        if con.execute(f"UPDATE questions SET {col} = {col} + 1 WHERE id=?", (v.question_id,)).rowcount == 0:
+        if not con.execute("SELECT 1 FROM questions WHERE id=?", (v.question_id,)).fetchone():
             raise HTTPException(404, "Unknown question")
         if v.vote == "skip":  # so the skipped question isn't served to this player again
+            con.execute("UPDATE questions SET skips = skips + 1 WHERE id=?", (v.question_id,))
             con.execute("INSERT INTO plays(player, question_id, result) VALUES (?,?,'skip')", (v.player, v.question_id))
+            return {"ok": True}
+        # One 👍/👎 per player and question: changing it moves the count instead of adding another.
+        prev = con.execute("SELECT vote FROM votes WHERE player=? AND question_id=?",
+                           (v.player, v.question_id)).fetchone()
+        if prev:
+            col = THUMB_COLS[prev[0]]
+            con.execute(f"UPDATE questions SET {col} = {col} - 1 WHERE id=?", (v.question_id,))
+            con.execute("DELETE FROM votes WHERE player=? AND question_id=?", (v.player, v.question_id))
+        if v.vote in THUMB_COLS:
+            col = THUMB_COLS[v.vote]
+            con.execute(f"UPDATE questions SET {col} = {col} + 1 WHERE id=?", (v.question_id,))
+            con.execute("INSERT INTO votes(player, question_id, vote) VALUES (?,?,?)", (v.player, v.question_id, v.vote))
     return {"ok": True}
 
 
