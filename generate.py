@@ -100,7 +100,8 @@ def valid(q):
 
 
 FILLER = {"which", "what", "where", "when", "does", "this", "that", "with", "from", "about", "have", "their",
-          "there", "these", "most", "known", "called", "name", "also", "into", "than", "many", "much", "were"}
+          "there", "these", "most", "known", "called", "name", "also", "into", "than", "many", "much", "were",
+          "world", "country", "largest", "smallest", "biggest", "first", "famous"}  # common in unrelated questions
 
 
 def keywords(text):
@@ -111,7 +112,7 @@ def is_duplicate(text, existing):
     """`text` is a question plus its correct answer; `existing` holds the keyword sets of stored ones.
     Sharing most keywords means it asks about the same fact, even when worded differently."""
     words = keywords(text)
-    return any(len(words & other) >= 0.6 * min(len(words), len(other)) for other in existing if words and other)
+    return any(len(words & other) >= max(3, 0.7 * min(len(words), len(other))) for other in existing)
 
 
 def link_exists(url):

@@ -135,6 +135,8 @@ seen = [keywords("Which lake holds about 20% of the world's unfrozen fresh water
 assert is_duplicate("Lake Baikal contains roughly what share of Earth's unfrozen fresh water? About 20%", seen)
 assert not is_duplicate("What is the capital of Canada? Ottawa", seen)
 assert not is_duplicate("What is the deepest lake on Earth? Lake Baikal", seen)  # same answer, other fact
+assert not is_duplicate("How many Olympic gold medals did Usain Bolt win? 8",
+                        [keywords("How many Olympic gold medals did Michael Phelps win? 23")])
 assert not link_exists("") and not link_exists("javascript:alert(1)") and not link_exists("http://example.com")
 
 assert c.get("/").status_code == 200
