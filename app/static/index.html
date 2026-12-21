@@ -218,54 +218,76 @@ async function loadCategories() {
   });
 }
 
-async function loadHistory() {
-  if (!$("historyBox").open) return;
-  const items = await api("/api/history?" + new URLSearchParams({ player, lang }));
+// The API sends every text in both languages; these render the current language, so switching
+// language just calls them again and the question stays the same.
+let historyItems = [];
+
+function renderHistory() {
   $("history").innerHTML = "";
-  if (!items.length) $("history").append(Object.assign(document.createElement("li"), { textContent: T[lang].nothing }));
+  if (!historyItems.length) $("history").append(Object.assign(document.createElement("li"), { textContent: T[lang].nothing }));
   const mark = { right: "✅", wrong: "❌", skip: "⏭️" };
-  items.forEach(h => {
-    const li = document.createElement("li"), s = document.createElement("small");
-    li.textContent = `${mark[h.result]} ${h.question}`;
-    s.textContent = `${h.category} · ${T[lang].answer}: ${h.answer} · ${h.explanation} `;
+  historyItems.forEach(h => {
+    const t = h.text[lang], li = document.createElement("li"), s = document.createElement("small");
+    li.textContent = `${mark[h.result]} ${t.question}`;
+    s.textContent = `${h.category} · ${T[lang].answer}: ${t.answer} · ${t.explanation} `;
     s.appendChild(sourceNode(h.source, h.source_url));
     li.appendChild(s);
     $("history").appendChild(li);
   });
 }
 
+async function loadHistory() {
+  if (!$("historyBox").open) return;
+  historyItems = await api("/api/history?" + new URLSearchParams({ player }));
+  renderHistory();
+}
+
+function renderQuestion() {
+  if (!q) return;
+  const t = q.text[lang];
+  $("question").textContent = t.question;
+  $("options").querySelectorAll(".opt").forEach((el, i) => el.textContent = t.options[i]);
+}
+
+function renderResult() {
+  if (!last) return;
+  $("verdict").textContent = last.correct ? T[lang].right : T[lang].wrong;
+  $("explanation").textContent = last.explanation[lang];
+  $("source").replaceChildren(sourceNode(last.source, last.source_url));
+}
+
 async function load() {
-  $("result").hidden = true; $("options").innerHTML = "";
+  $("result").hidden = true; $("options").innerHTML = ""; last = null;
   try {
-    const params = new URLSearchParams({ player, lang });
+    const params = new URLSearchParams({ player });
     chosen.forEach(c => params.append("category", c));
     q = await api("/api/question?" + params);
   } catch (e) {
+    q = null;
     $("question").textContent = e.message; $("category").hidden = $("skip").hidden = true; return;
   }
   $("category").textContent = q.category; $("category").hidden = false;
-  $("question").textContent = q.question;
   $("skip").hidden = false;
-  q.options.forEach((opt, i) => {
-    const b = document.createElement("button"), letter = document.createElement("span");
+  q.text[lang].options.forEach((_, i) => {
+    const b = document.createElement("button"), letter = document.createElement("span"), opt = document.createElement("span");
     letter.className = "letter"; letter.textContent = "ABCDEF"[i];
+    opt.className = "opt";
     b.append(letter, opt);
     b.onclick = () => choose(i);
     $("options").appendChild(b);
   });
+  renderQuestion();
 }
 
 async function choose(i) {
   const buttons = [...$("options").children];
   buttons.forEach(b => b.disabled = true);
-  last = await api("/api/answer", { player, question_id: q.id, choice: i, lang });
+  last = await api("/api/answer", { player, question_id: q.id, choice: i });
   buttons.forEach((b, j) => b.classList.add(j === last.answer_index ? "right" : j === i ? "wrong" : "dim"));
   total++; if (last.correct) right++;
   $("score").textContent = `${right} / ${total}`;
-  $("verdict").textContent = last.correct ? T[lang].right : T[lang].wrong;
   $("result").classList.toggle("bad", !last.correct);
-  $("explanation").textContent = last.explanation;
-  $("source").replaceChildren(sourceNode(last.source, last.source_url));
+  renderResult();
   document.querySelectorAll(".vote").forEach(b => { b.disabled = false; b.classList.remove("picked"); });
   $("skip").hidden = true; $("result").hidden = false;
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -277,10 +299,13 @@ async function vote(v) {
   loadHistory();
 }
 
-const claudeText = () => CLAUDE_PROMPT[lang](q, q.options[last.answer_index], last.explanation,
-  `${last.source || "-"} ${last.source_url || ""}`.trim());
+const claudeText = () => {
+  const t = q.text[lang];
+  return CLAUDE_PROMPT[lang]({ category: q.category, ...t }, t.options[last.answer_index], last.explanation[lang],
+    `${last.source || "-"} ${last.source_url || ""}`.trim());
+};
 
-// Switching language re-labels the page and loads a fresh question in that language.
+// Switching language re-labels the page and re-renders the same question, result and history.
 function setLang(l) {
   lang = l; localStorage.setItem("lang", l);
   document.documentElement.lang = l;
@@ -290,11 +315,9 @@ function setLang(l) {
     b.classList.toggle("on", b.dataset.lang === l);
     b.setAttribute("aria-pressed", b.dataset.lang === l);
   });
+  renderQuestion(); renderResult(); renderHistory();
 }
-document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => {
-  if (b.dataset.lang === lang) return;
-  setLang(b.dataset.lang); load(); loadHistory();
-});
+document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => setLang(b.dataset.lang));
 
 $("skip").onclick = async () => { await vote("skip"); load(); };
 document.querySelectorAll(".vote").forEach(b => b.onclick = async () => {

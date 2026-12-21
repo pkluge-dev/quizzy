@@ -30,9 +30,9 @@ with db() as con:
                     " VALUES (?,?,?,?,?,?,?)", ("Cat", f"Q{i}", json.dumps(["x", "y"]), 1, "because", "Britannica", ""))
 
 q = c.get("/api/question?player=a").json()
-assert set(q) == {"id", "category", "question", "options"}  # answer not leaked
+assert set(q) == {"id", "category", "text"} and set(q["text"]["en"]) == {"question", "options"}  # answer not leaked
 r = c.post("/api/answer", json={"player": "a", "question_id": q["id"], "choice": 1}).json()
-assert r["correct"] and r["answer_index"] == 1 and r["explanation"] == "because" and r["source"] == "Britannica"
+assert r["correct"] and r["answer_index"] == 1 and r["explanation"]["en"] == "because" and r["source"] == "Britannica"
 
 # answered question isn't served again; after skipping the other one, repeats are allowed
 q2 = c.get("/api/question?player=a").json()
@@ -48,7 +48,7 @@ with db() as con:
 
 # history: newest first, with the correct answer
 h = c.get("/api/history?player=a").json()
-assert [x["result"] for x in h] == ["skip", "right"] and h[1]["answer"] == "y"
+assert [x["result"] for x in h] == ["skip", "right"] and h[1]["text"]["en"]["answer"] == "y"
 assert c.get("/api/history?player=nobody").json() == []
 
 # category filter
@@ -59,19 +59,17 @@ assert c.get("/api/categories").json() == ["Cat", "Other"]
 assert all(c.get("/api/question?player=b&category=Other").json()["category"] == "Other" for _ in range(10))
 assert c.get("/api/question?player=b&category=Nope").status_code == 404
 
-# languages: German when available, English fallback otherwise
+# languages: both in one response; German falls back to English when missing
 with db() as con:
     con.execute("INSERT INTO questions(category, question, options, answer_index, explanation,"
                 " question_de, options_de, explanation_de) VALUES (?,?,?,?,?,?,?,?)",
                 ("Bi", "Which?", json.dumps(["yes", "no"]), 0, "because", "Welche?", json.dumps(["ja", "nein"]), "weil"))
-de = c.get("/api/question?player=c&category=Bi&lang=de").json()
-assert de["question"] == "Welche?" and de["options"] == ["ja", "nein"]
-assert c.get("/api/question?player=c&category=Bi&lang=en").json()["question"] == "Which?"
-assert c.get("/api/question?player=c&category=Other&lang=de").json()["question"] == "O1"  # fallback
-r = c.post("/api/answer", json={"player": "c", "question_id": de["id"], "choice": 0, "lang": "de"}).json()
-assert r["correct"] and r["explanation"] == "weil"
-assert c.get("/api/history?player=c&lang=de").json()[0]["answer"] == "ja"
-assert c.get("/api/question?player=c&lang=fr").status_code == 422
+bi = c.get("/api/question?player=c&category=Bi").json()
+assert bi["text"]["de"] == {"question": "Welche?", "options": ["ja", "nein"]} and bi["text"]["en"]["question"] == "Which?"
+assert c.get("/api/question?player=c&category=Other").json()["text"]["de"]["question"] == "O1"  # fallback
+r = c.post("/api/answer", json={"player": "c", "question_id": bi["id"], "choice": 0}).json()
+assert r["correct"] and r["explanation"] == {"en": "because", "de": "weil"}
+assert c.get("/api/history?player=c").json()[0]["text"]["de"]["answer"] == "ja"
 
 d, cats = parse_config("# Directions\nBe fun.\n# Categories\n- Geo\n- Music\n")
 assert cats == ["Geo", "Music"] and "Be fun." in d and "Geo" not in d
