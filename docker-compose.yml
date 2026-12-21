@@ -5,4 +5,4 @@ services:
     volumes:
       - ./data:/app/data  # quiz.db lives here; generate.py on the host writes to the same file
     ports:
-      - "8000:8000"  # your existing cloudflared tunnel points here
+      - "8080:8080"  # your existing cloudflared tunnel points here
