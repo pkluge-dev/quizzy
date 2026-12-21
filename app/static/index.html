@@ -25,7 +25,7 @@
   .chip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--muted); }
   .chip b { color: var(--text); }
   .right-side { display: flex; gap: 8px; align-items: center; }
-  .lang { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
+  .lang { display: flex; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
   .lang button { border: none; background: none; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
   .lang button.on { background: var(--accent); color: #fff; }
 
@@ -357,7 +357,8 @@ $("difficulty").oninput = () => {
   localStorage.setItem("hard", hard);
   $("difficultyName").textContent = hard + "%";
 };
-document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => setLang(b.dataset.lang));
+// A click anywhere on the EN/DE switch flips the language.
+document.querySelector(".lang").onclick = () => setLang(lang === "en" ? "de" : "en");
 
 // Hold buttons act only after being held for HOLD_MS (touch, mouse, or Enter/Space); releasing early cancels.
 const HOLD_MS = 1000;  // keep in sync with the 1s transition on .hold.holding::before
