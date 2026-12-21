@@ -58,13 +58,13 @@
 
   .ghost { background: none; border-color: transparent; color: var(--muted); width: 100%; margin-top: 8px; }
   .ghost:hover { color: var(--text); }
-  /* Hold-to-skip: the bar behind the label fills over 1s while held. */
-  #skip { position: relative; overflow: hidden; isolation: isolate; user-select: none; -webkit-user-select: none;
+  /* Hold buttons (skip, reset): the bar behind the label fills over 1s while held. */
+  .hold { position: relative; overflow: hidden; isolation: isolate; user-select: none; -webkit-user-select: none;
     -webkit-touch-callout: none; touch-action: manipulation; }
-  #skip::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #8b7bff40;
+  .hold::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #8b7bff40;
     transform: scaleX(0); transform-origin: left; transition: transform .2s ease-out; }
-  #skip.holding { color: var(--text); }
-  #skip.holding::before { transform: scaleX(1); transition: transform 1s linear; }
+  .hold.holding { color: var(--text); }
+  .hold.holding::before { transform: scaleX(1); transition: transform 1s linear; }
 
   #result { margin-top: 16px; border-left: 4px solid var(--right); animation: pop .2s ease-out; }
   #result.bad { border-left-color: var(--wrong); }
@@ -122,7 +122,7 @@
     <span class="pill" id="category" hidden></span><span class="pill diff" id="questionLevel" hidden></span>
     <h1 id="question">…</h1>
     <div id="options"></div>
-    <button class="ghost" id="skip" data-t="skip" hidden></button>
+    <button class="ghost hold" id="skip" data-t="skip" hidden></button>
   </section>
 
   <section class="card" id="result" hidden aria-live="polite">
@@ -147,7 +147,7 @@
   <details id="historyBox">
     <summary data-t="hist"></summary>
     <ol id="history"></ol>
-    <button class="ghost" id="reset" data-t="reset"></button>
+    <button class="ghost hold" id="reset" data-t="reset"></button>
   </details>
 </main>
 
@@ -187,12 +187,12 @@ const T = {
         open: "Open in Claude", next: "Next question →", cats: "Categories", catsHint: "· none picked = all",
         hist: "Last 5 questions", right: "Right! 🎉", wrong: "Not quite 😬", nothing: "Nothing yet.",
         answer: "Answer", source: "Source", difficulty: "Hard questions", levels: ["", "Easy", "Medium", "Hard"],
-        reset: "Reset answered questions", resetAsk: "Start over? All questions count as new again and your history is cleared." },
+        reset: "Hold to reset answered questions" },
   de: { score: "Punkte", skip: "Halten zum Überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
         open: "In Claude öffnen", next: "Nächste Frage →", cats: "Kategorien", catsHint: "· keine gewählt = alle",
         hist: "Letzte 5 Fragen", right: "Richtig! 🎉", wrong: "Leider falsch 😬", nothing: "Noch nichts.",
         answer: "Antwort", source: "Quelle", difficulty: "Schwere Fragen", levels: ["", "Leicht", "Mittel", "Schwer"],
-        reset: "Beantwortete Fragen zurücksetzen", resetAsk: "Neu anfangen? Alle Fragen gelten wieder als neu und dein Verlauf wird gelöscht." },
+        reset: "Halten, um beantwortete Fragen zurückzusetzen" },
 };
 let lang = localStorage.getItem("lang") || (navigator.language.startsWith("de") ? "de" : "en");
 
@@ -359,23 +359,29 @@ $("difficulty").oninput = () => {
 };
 document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => setLang(b.dataset.lang));
 
-// Skip only after holding the button for HOLD_MS (touch, mouse, or Enter/Space); releasing early cancels.
-const HOLD_MS = 1000;  // keep in sync with the 1s transition on #skip.holding::before
-let holdTimer = null;
-function startHold(e) {
-  if (holdTimer || (e.type === "keydown" && (e.repeat || !["Enter", " "].includes(e.key)))) return;
-  e.preventDefault();
-  $("skip").classList.add("holding");
-  holdTimer = setTimeout(async () => { cancelHold(); await vote("skip"); load(); }, HOLD_MS);
+// Hold buttons act only after being held for HOLD_MS (touch, mouse, or Enter/Space); releasing early cancels.
+const HOLD_MS = 1000;  // keep in sync with the 1s transition on .hold.holding::before
+function holdButton(btn, action) {
+  let timer = null;
+  const cancel = () => { clearTimeout(timer); timer = null; btn.classList.remove("holding"); };
+  const start = e => {
+    if (timer || (e.type === "keydown" && (e.repeat || !["Enter", " "].includes(e.key)))) return;
+    e.preventDefault();
+    btn.classList.add("holding");
+    timer = setTimeout(() => { cancel(); action(); }, HOLD_MS);
+  };
+  btn.addEventListener("pointerdown", start);
+  btn.addEventListener("keydown", start);
+  ["pointerup", "pointerleave", "pointercancel", "keyup", "blur"].forEach(ev => btn.addEventListener(ev, cancel));
+  btn.addEventListener("contextmenu", e => e.preventDefault());  // no long-press menu on phones
 }
-function cancelHold() {
-  clearTimeout(holdTimer); holdTimer = null;
-  $("skip").classList.remove("holding");
-}
-$("skip").addEventListener("pointerdown", startHold);
-$("skip").addEventListener("keydown", startHold);
-["pointerup", "pointerleave", "pointercancel", "keyup", "blur"].forEach(ev => $("skip").addEventListener(ev, cancelHold));
-$("skip").addEventListener("contextmenu", e => e.preventDefault());  // no long-press menu on phones
+holdButton($("skip"), async () => { await vote("skip"); load(); });
+// Forgets which questions this device has answered (and its history); shared votes stay.
+holdButton($("reset"), async () => {
+  await api("/api/reset", { player });
+  right = total = 0; $("score").textContent = "0 / 0";
+  loadHistory();
+});
 // 👍/👎 can be changed any time; tapping the picked one again takes the vote back.
 function showVote(v) {
   document.querySelectorAll(".vote").forEach(x => {
@@ -391,12 +397,6 @@ document.querySelectorAll(".vote").forEach(b => b.onclick = () => {
 });
 $("next").onclick = () => { load(); window.scrollTo({ top: 0, behavior: "smooth" }); };
 $("historyBox").ontoggle = loadHistory;
-$("reset").onclick = async () => {
-  if (!confirm(T[lang].resetAsk)) return;
-  await api("/api/reset", { player });
-  right = total = 0; $("score").textContent = "0 / 0";
-  loadHistory();
-};
 $("claude").onclick = () => window.open("https://claude.ai/new?q=" + encodeURIComponent(claudeText()), "_blank");
 // Share sheet: pick the Claude app on iOS. Falls back to the claude.ai link.
 $("share").onclick = async () => {
