@@ -24,6 +24,10 @@
     background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .chip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; color: var(--muted); }
   .chip b { color: var(--text); }
+  .right-side { display: flex; gap: 8px; align-items: center; }
+  .lang { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
+  .lang button { border: none; background: none; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .lang button.on { background: var(--accent); color: #fff; }
 
   button { font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--card-2);
     border-radius: 14px; padding: 12px 14px; transition: transform .08s, background .15s, border-color .15s; }
@@ -87,14 +91,19 @@
 <main>
   <header>
     <span class="logo">Quizzy</span>
-    <span class="chip">Score <b id="score">0 / 0</b></span>
+    <span class="right-side">
+      <span class="lang" role="group" aria-label="Language / Sprache">
+        <button data-lang="en">EN</button><button data-lang="de">DE</button>
+      </span>
+      <span class="chip"><span data-t="score"></span> <b id="score">0 / 0</b></span>
+    </span>
   </header>
 
   <section class="card">
     <span class="pill" id="category" hidden></span>
-    <h1 id="question">Loading…</h1>
+    <h1 id="question">…</h1>
     <div id="options"></div>
-    <button class="ghost" id="skip" hidden>Skip this question</button>
+    <button class="ghost" id="skip" data-t="skip" hidden></button>
   </section>
 
   <section class="card" id="result" hidden aria-live="polite">
@@ -102,29 +111,30 @@
     <p id="explanation"></p>
     <p class="source" id="source"></p>
     <div class="row">
-      <button class="vote" id="up" aria-label="Good question">👍</button>
-      <button class="vote" id="down" aria-label="Bad question">👎</button>
+      <button class="vote" id="up" data-t-aria="good">👍</button>
+      <button class="vote" id="down" data-t-aria="bad">👎</button>
     </div>
     <div class="row">
-      <button class="claude" id="share">Share to Claude</button>
-      <button class="claude" id="claude">Open in Claude</button>
+      <button class="claude" id="share" data-t="share"></button>
+      <button class="claude" id="claude" data-t="open"></button>
     </div>
-    <div class="row"><button id="next">Next question →</button></div>
+    <div class="row"><button id="next" data-t="next"></button></div>
   </section>
 
   <details>
-    <summary>Categories <small>· none picked = all</small></summary>
+    <summary><span data-t="cats"></span> <small data-t="catsHint"></small></summary>
     <div id="cats"></div>
   </details>
   <details id="historyBox">
-    <summary>Last 5 questions</summary>
+    <summary data-t="hist"></summary>
     <ol id="history"></ol>
   </details>
 </main>
 
 <script>
-// The prompt sent to Claude for "more context". Edit freely.
-const CLAUDE_PROMPT = (q, answer, explanation) =>
+// The prompt sent to Claude for "more context", per language. Edit freely.
+const CLAUDE_PROMPT = {
+  en: (q, answer, explanation, source) =>
 `I just played a quiz question and want to learn more about it.
 
 Category: ${q.category}
@@ -132,9 +142,33 @@ Question: ${q.question}
 Options: ${q.options.join(" | ")}
 Correct answer: ${answer}
 Explanation given: ${explanation}
-Source: ${last.source || "none"} ${last.source_url || ""}
+Source: ${source}
 
-Give me more context: the background behind this, why it is true, a few surprising related facts, and one thing worth reading or watching if I want to go deeper. Keep it conversational and fairly short.`;
+Give me more context: the background behind this, why it is true, a few surprising related facts, and one thing worth reading or watching if I want to go deeper. Keep it conversational and fairly short.`,
+  de: (q, answer, explanation, source) =>
+`Ich habe gerade eine Quizfrage gespielt und möchte mehr darüber erfahren.
+
+Kategorie: ${q.category}
+Frage: ${q.question}
+Antwortmöglichkeiten: ${q.options.join(" | ")}
+Richtige Antwort: ${answer}
+Erklärung: ${explanation}
+Quelle: ${source}
+
+Gib mir mehr Kontext: den Hintergrund, warum das stimmt, ein paar überraschende verwandte Fakten und einen Tipp zum Weiterlesen oder Anschauen. Locker und eher kurz, bitte auf Deutsch.`,
+};
+
+const T = {
+  en: { score: "Score", skip: "Skip this question", good: "Good question", bad: "Bad question", share: "Share to Claude",
+        open: "Open in Claude", next: "Next question →", cats: "Categories", catsHint: "· none picked = all",
+        hist: "Last 5 questions", right: "Right! 🎉", wrong: "Not quite 😬", nothing: "Nothing yet.",
+        answer: "Answer", source: "Source" },
+  de: { score: "Punkte", skip: "Frage überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
+        open: "In Claude öffnen", next: "Nächste Frage →", cats: "Kategorien", catsHint: "· keine gewählt = alle",
+        hist: "Letzte 5 Fragen", right: "Richtig! 🎉", wrong: "Leider falsch 😬", nothing: "Noch nichts.",
+        answer: "Antwort", source: "Quelle" },
+};
+let lang = localStorage.getItem("lang") || (navigator.language.startsWith("de") ? "de" : "en");
 
 const $ = id => document.getElementById(id);
 // No sign-in: each device gets a random ID, used for "don't repeat" and history.
@@ -151,7 +185,7 @@ let chosen = JSON.parse(localStorage.getItem("categories") || "[]");
 function sourceNode(name, url) {
   const el = document.createElement("span");
   if (!name) return el;
-  el.append("Source: ");
+  el.append(T[lang].source + ": ");
   if (url && url.startsWith("https://")) {
     const a = document.createElement("a");
     a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = name;
@@ -186,13 +220,14 @@ async function loadCategories() {
 
 async function loadHistory() {
   if (!$("historyBox").open) return;
-  const items = await api("/api/history?player=" + encodeURIComponent(player));
-  $("history").innerHTML = items.length ? "" : "<li>Nothing yet.</li>";
+  const items = await api("/api/history?" + new URLSearchParams({ player, lang }));
+  $("history").innerHTML = "";
+  if (!items.length) $("history").append(Object.assign(document.createElement("li"), { textContent: T[lang].nothing }));
   const mark = { right: "✅", wrong: "❌", skip: "⏭️" };
   items.forEach(h => {
     const li = document.createElement("li"), s = document.createElement("small");
     li.textContent = `${mark[h.result]} ${h.question}`;
-    s.textContent = `${h.category} · Answer: ${h.answer} · ${h.explanation} `;
+    s.textContent = `${h.category} · ${T[lang].answer}: ${h.answer} · ${h.explanation} `;
     s.appendChild(sourceNode(h.source, h.source_url));
     li.appendChild(s);
     $("history").appendChild(li);
@@ -202,7 +237,7 @@ async function loadHistory() {
 async function load() {
   $("result").hidden = true; $("options").innerHTML = "";
   try {
-    const params = new URLSearchParams({ player });
+    const params = new URLSearchParams({ player, lang });
     chosen.forEach(c => params.append("category", c));
     q = await api("/api/question?" + params);
   } catch (e) {
@@ -223,11 +258,11 @@ async function load() {
 async function choose(i) {
   const buttons = [...$("options").children];
   buttons.forEach(b => b.disabled = true);
-  last = await api("/api/answer", { player, question_id: q.id, choice: i });
+  last = await api("/api/answer", { player, question_id: q.id, choice: i, lang });
   buttons.forEach((b, j) => b.classList.add(j === last.answer_index ? "right" : j === i ? "wrong" : "dim"));
   total++; if (last.correct) right++;
   $("score").textContent = `${right} / ${total}`;
-  $("verdict").textContent = last.correct ? "Right! 🎉" : "Not quite 😬";
+  $("verdict").textContent = last.correct ? T[lang].right : T[lang].wrong;
   $("result").classList.toggle("bad", !last.correct);
   $("explanation").textContent = last.explanation;
   $("source").replaceChildren(sourceNode(last.source, last.source_url));
@@ -242,7 +277,24 @@ async function vote(v) {
   loadHistory();
 }
 
-const claudeText = () => CLAUDE_PROMPT(q, q.options[last.answer_index], last.explanation);
+const claudeText = () => CLAUDE_PROMPT[lang](q, q.options[last.answer_index], last.explanation,
+  `${last.source || "-"} ${last.source_url || ""}`.trim());
+
+// Switching language re-labels the page and loads a fresh question in that language.
+function setLang(l) {
+  lang = l; localStorage.setItem("lang", l);
+  document.documentElement.lang = l;
+  document.querySelectorAll("[data-t]").forEach(el => el.textContent = T[l][el.dataset.t]);
+  document.querySelectorAll("[data-t-aria]").forEach(el => el.setAttribute("aria-label", T[l][el.dataset.tAria]));
+  document.querySelectorAll("[data-lang]").forEach(b => {
+    b.classList.toggle("on", b.dataset.lang === l);
+    b.setAttribute("aria-pressed", b.dataset.lang === l);
+  });
+}
+document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => {
+  if (b.dataset.lang === lang) return;
+  setLang(b.dataset.lang); load(); loadHistory();
+});
 
 $("skip").onclick = async () => { await vote("skip"); load(); };
 document.querySelectorAll(".vote").forEach(b => b.onclick = async () => {
@@ -262,6 +314,7 @@ $("share").onclick = async () => {
   $("claude").onclick();
 };
 
+setLang(lang);
 loadCategories().catch(() => {});
 load();
 </script>

@@ -1,6 +1,6 @@
 # Directions
 
-- Write questions in English.
+- Write every question in English and German.
 - Audience: friends and family, mixed ages. Mostly medium difficulty, some easy, a few hard.
 - Keep questions short enough to read on a phone.
 - Prefer fun, surprising facts over dry trivia.

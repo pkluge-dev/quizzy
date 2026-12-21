@@ -18,6 +18,16 @@ def weight(q, cat_score):
     return q_w * c_w
 
 
+Lang = Literal["en", "de"]
+
+
+def localized(q, lang):
+    """(question, options, explanation) in the wanted language; English if no German version exists."""
+    if lang == "de" and q["question_de"]:
+        return q["question_de"], json.loads(q["options_de"]), q["explanation_de"]
+    return q["question"], json.loads(q["options"]), q["explanation"]
+
+
 app = FastAPI()
 
 
@@ -28,7 +38,8 @@ def categories():
 
 
 @app.get("/api/question")
-def question(player: str = Query(..., min_length=1, max_length=40), category: list[str] = Query([])):
+def question(player: str = Query(..., min_length=1, max_length=40), category: list[str] = Query([]),
+             lang: Lang = "en"):
     def chosen(rows):  # no categories chosen = all categories
         return [r for r in rows if not category or r["category"] in category]
 
@@ -44,26 +55,32 @@ def question(player: str = Query(..., min_length=1, max_length=40), category: li
             "SELECT category, SUM(ups) - SUM(downs) - 0.5 * SUM(skips) FROM questions GROUP BY category"
         ).fetchall())
     q = random.choices(rows, weights=[weight(r, cats[r["category"]]) for r in rows])[0]
-    return {"id": q["id"], "category": q["category"], "question": q["question"], "options": json.loads(q["options"])}
+    text, options, _ = localized(q, lang)
+    return {"id": q["id"], "category": q["category"], "question": text, "options": options}
 
 
 @app.get("/api/history")
-def history(player: str = Query(..., min_length=1, max_length=40)):
+def history(player: str = Query(..., min_length=1, max_length=40), lang: Lang = "en"):
     with closing(db()) as con:
         rows = con.execute(
-            "SELECT q.category, q.question, q.options, q.answer_index, q.explanation, q.source, q.source_url, p.result"
-            " FROM plays p JOIN questions q ON q.id = p.question_id WHERE p.player=? ORDER BY p.rowid DESC LIMIT 5",
+            "SELECT q.*, p.result FROM plays p JOIN questions q ON q.id = p.question_id"
+            " WHERE p.player=? ORDER BY p.rowid DESC LIMIT 5",
             (player,),
         ).fetchall()
-    return [{"category": r["category"], "question": r["question"], "answer": json.loads(r["options"])[r["answer_index"]],
-             "explanation": r["explanation"], "source": r["source"], "source_url": r["source_url"],
-             "result": r["result"]} for r in rows]
+    out = []
+    for r in rows:
+        text, options, explanation = localized(r, lang)
+        out.append({"category": r["category"], "question": text, "answer": options[r["answer_index"]],
+                    "explanation": explanation, "source": r["source"], "source_url": r["source_url"],
+                    "result": r["result"]})
+    return out
 
 
 class Answer(BaseModel):
     player: str = Field(min_length=1, max_length=40)
     question_id: int
     choice: int
+    lang: Lang = "en"
 
 
 @app.post("/api/answer")
@@ -75,7 +92,7 @@ def answer(a: Answer):
         correct = a.choice == q["answer_index"]
         con.execute("INSERT INTO plays(player, question_id, result) VALUES (?,?,?)",
                     (a.player, a.question_id, "right" if correct else "wrong"))
-    return {"correct": correct, "answer_index": q["answer_index"], "explanation": q["explanation"],
+    return {"correct": correct, "answer_index": q["answer_index"], "explanation": localized(q, a.lang)[2],
             "source": q["source"], "source_url": q["source_url"]}
 
 

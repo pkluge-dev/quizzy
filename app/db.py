@@ -21,7 +21,7 @@ def db():
     con.executescript(SCHEMA)
     # Columns added later; ALTER so existing databases keep working (old questions get no source).
     cols = {r[1] for r in con.execute("PRAGMA table_info(questions)")}
-    for col in ("source", "source_url"):
+    for col in ("source", "source_url", "question_de", "options_de", "explanation_de"):
         if col not in cols:
             con.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     return con

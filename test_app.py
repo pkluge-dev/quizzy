@@ -59,11 +59,27 @@ assert c.get("/api/categories").json() == ["Cat", "Other"]
 assert all(c.get("/api/question?player=b&category=Other").json()["category"] == "Other" for _ in range(10))
 assert c.get("/api/question?player=b&category=Nope").status_code == 404
 
+# languages: German when available, English fallback otherwise
+with db() as con:
+    con.execute("INSERT INTO questions(category, question, options, answer_index, explanation,"
+                " question_de, options_de, explanation_de) VALUES (?,?,?,?,?,?,?,?)",
+                ("Bi", "Which?", json.dumps(["yes", "no"]), 0, "because", "Welche?", json.dumps(["ja", "nein"]), "weil"))
+de = c.get("/api/question?player=c&category=Bi&lang=de").json()
+assert de["question"] == "Welche?" and de["options"] == ["ja", "nein"]
+assert c.get("/api/question?player=c&category=Bi&lang=en").json()["question"] == "Which?"
+assert c.get("/api/question?player=c&category=Other&lang=de").json()["question"] == "O1"  # fallback
+r = c.post("/api/answer", json={"player": "c", "question_id": de["id"], "choice": 0, "lang": "de"}).json()
+assert r["correct"] and r["explanation"] == "weil"
+assert c.get("/api/history?player=c&lang=de").json()[0]["answer"] == "ja"
+assert c.get("/api/question?player=c&lang=fr").status_code == 422
+
 d, cats = parse_config("# Directions\nBe fun.\n# Categories\n- Geo\n- Music\n")
 assert cats == ["Geo", "Music"] and "Be fun." in d and "Geo" not in d
 
-good = {"question": "Q", "options": ["a", "b", "c"], "answer_index": 2, "explanation": "e", "source": "NASA"}
+good = {"question": "Q", "options": ["a", "b", "c"], "answer_index": 2, "explanation": "e", "source": "NASA",
+        "question_de": "F", "options_de": ["a", "b", "c"], "explanation_de": "e"}
 assert valid(good)
+assert not valid({**good, "options_de": ["a", "b"]}) and not valid({**good, "question_de": ""})
 assert not valid({**good, "answer_index": 3}) and not valid({**good, "options": ["a", "a"]}) and not valid({"question": "Q"})
 assert not valid({**good, "source": " "}) and not valid({**good, "explanation": "x" * 401})
 assert not link_exists("") and not link_exists("javascript:alert(1)") and not link_exists("http://example.com")

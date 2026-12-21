@@ -24,10 +24,14 @@ SCHEMA = {
             "options": {"type": "array", "items": {"type": "string"}},
             "answer_index": {"type": "integer"},
             "explanation": {"type": "string"},
+            "question_de": {"type": "string"},
+            "options_de": {"type": "array", "items": {"type": "string"}},
+            "explanation_de": {"type": "string"},
             "source": {"type": "string"},
             "source_url": {"type": "string"},
         },
-        "required": ["question", "options", "answer_index", "explanation", "source", "source_url"],
+        "required": ["question", "options", "answer_index", "explanation",
+                     "question_de", "options_de", "explanation_de", "source", "source_url"],
     }}},
     "required": ["questions"],
 }
@@ -50,12 +54,19 @@ def parse_config(text):
 
 
 def valid(q):
-    opts, i, expl, src = q.get("options"), q.get("answer_index"), q.get("explanation"), q.get("source")
-    return (isinstance(q.get("question"), str)
-            and isinstance(expl, str) and 0 < len(expl.strip()) <= 400  # short explanation required
-            and isinstance(src, str) and src.strip() != ""  # every answer needs a source
-            and isinstance(opts, list) and 2 <= len(opts) <= 6 and len(set(opts)) == len(opts)
-            and isinstance(i, int) and 0 <= i < len(opts))
+    def text(key, limit=1000):
+        return isinstance(q.get(key), str) and 0 < len(q[key].strip()) <= limit
+
+    def options(key):
+        o = q.get(key)
+        return isinstance(o, list) and 2 <= len(o) <= 6 and len(set(o)) == len(o) and all(isinstance(x, str) for x in o)
+
+    i = q.get("answer_index")
+    return (text("question") and text("question_de")
+            and text("explanation", 400) and text("explanation_de", 500)  # short; German runs a bit longer
+            and text("source")  # every answer needs a source
+            and options("options") and options("options_de") and len(q["options"]) == len(q["options_de"])
+            and isinstance(i, int) and 0 <= i < len(q["options"]))
 
 
 def link_exists(url):
@@ -115,7 +126,11 @@ def main():
             "Every question needs a credible source that confirms the answer: `source` names it (e.g. "
             "'Encyclopaedia Britannica: Cheetah', 'NASA: Mars Facts', an official or museum site, a major "
             "newspaper or reference work; not blogs or forums). `source_url` is the https link to that page, "
-            "only if you are confident it exists, otherwise an empty string. Only write questions you can source."
+            "only if you are confident it exists, otherwise an empty string. Only write questions you can source.\n"
+            "Write every question in English and in German: question/options/explanation are English, "
+            "question_de/options_de/explanation_de are the same question in natural German (not a stiff "
+            "translation), with options_de in exactly the same order as options. Avoid wordplay that only "
+            "works in one language."
         )
         if existing:
             prompt += "\n\nThese questions already exist, do not repeat them:\n" + "\n".join(f"- {q}" for q in existing)
@@ -129,16 +144,18 @@ def main():
         for q in questions:
             if not valid(q) or q["question"] in existing:
                 continue
-            correct = q["options"][q["answer_index"]]
-            opts = q["options"][:]
-            random.shuffle(opts)  # models like to put the right answer first
+            # Shuffle (models like to put the right answer first), same order for both languages.
+            order = list(range(len(q["options"])))
+            random.shuffle(order)
             url = str(q.get("source_url") or "").strip()
-            rows.append((cat, q["question"], json.dumps(opts), opts.index(correct), q["explanation"].strip(),
-                         q["source"].strip(), url if link_exists(url) else ""))
+            rows.append((cat, q["question"], json.dumps([q["options"][j] for j in order]),
+                         order.index(q["answer_index"]), q["explanation"].strip(),
+                         q["question_de"].strip(), json.dumps([q["options_de"][j] for j in order]),
+                         q["explanation_de"].strip(), q["source"].strip(), url if link_exists(url) else ""))
         with closing(db()) as con, con:
             con.executemany(
-                "INSERT INTO questions(category, question, options, answer_index, explanation, source, source_url)"
-                " VALUES (?,?,?,?,?,?,?)", rows)
+                "INSERT INTO questions(category, question, options, answer_index, explanation,"
+                " question_de, options_de, explanation_de, source, source_url) VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
         print(f"{cat}: added {len(rows)} ({sum(1 for r in rows if r[-1])} with a working link)")
 
 
