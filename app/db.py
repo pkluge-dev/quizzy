@@ -19,4 +19,9 @@ def db():
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    # Columns added later; ALTER so existing databases keep working (old questions get no source).
+    cols = {r[1] for r in con.execute("PRAGMA table_info(questions)")}
+    for col in ("source", "source_url"):
+        if col not in cols:
+            con.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     return con

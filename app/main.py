@@ -51,12 +51,13 @@ def question(player: str = Query(..., min_length=1, max_length=40), category: li
 def history(player: str = Query(..., min_length=1, max_length=40)):
     with closing(db()) as con:
         rows = con.execute(
-            "SELECT q.category, q.question, q.options, q.answer_index, q.explanation, p.result"
+            "SELECT q.category, q.question, q.options, q.answer_index, q.explanation, q.source, q.source_url, p.result"
             " FROM plays p JOIN questions q ON q.id = p.question_id WHERE p.player=? ORDER BY p.rowid DESC LIMIT 5",
             (player,),
         ).fetchall()
     return [{"category": r["category"], "question": r["question"], "answer": json.loads(r["options"])[r["answer_index"]],
-             "explanation": r["explanation"], "result": r["result"]} for r in rows]
+             "explanation": r["explanation"], "source": r["source"], "source_url": r["source_url"],
+             "result": r["result"]} for r in rows]
 
 
 class Answer(BaseModel):
@@ -74,7 +75,8 @@ def answer(a: Answer):
         correct = a.choice == q["answer_index"]
         con.execute("INSERT INTO plays(player, question_id, result) VALUES (?,?,?)",
                     (a.player, a.question_id, "right" if correct else "wrong"))
-    return {"correct": correct, "answer_index": q["answer_index"], "explanation": q["explanation"]}
+    return {"correct": correct, "answer_index": q["answer_index"], "explanation": q["explanation"],
+            "source": q["source"], "source_url": q["source_url"]}
 
 
 class Vote(BaseModel):

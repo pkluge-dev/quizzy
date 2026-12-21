@@ -9,6 +9,8 @@ import json
 import random
 import shutil
 import subprocess
+import urllib.error
+import urllib.request
 from contextlib import closing
 
 from app.db import db
@@ -22,8 +24,10 @@ SCHEMA = {
             "options": {"type": "array", "items": {"type": "string"}},
             "answer_index": {"type": "integer"},
             "explanation": {"type": "string"},
+            "source": {"type": "string"},
+            "source_url": {"type": "string"},
         },
-        "required": ["question", "options", "answer_index", "explanation"],
+        "required": ["question", "options", "answer_index", "explanation", "source", "source_url"],
     }}},
     "required": ["questions"],
 }
@@ -46,10 +50,26 @@ def parse_config(text):
 
 
 def valid(q):
-    opts, i = q.get("options"), q.get("answer_index")
-    return (isinstance(q.get("question"), str) and isinstance(q.get("explanation"), str)
+    opts, i, expl, src = q.get("options"), q.get("answer_index"), q.get("explanation"), q.get("source")
+    return (isinstance(q.get("question"), str)
+            and isinstance(expl, str) and 0 < len(expl.strip()) <= 400  # short explanation required
+            and isinstance(src, str) and src.strip() != ""  # every answer needs a source
             and isinstance(opts, list) and 2 <= len(opts) <= 6 and len(set(opts)) == len(opts)
             and isinstance(i, int) and 0 <= i < len(opts))
+
+
+def link_exists(url):
+    """Catches made-up links: 404/410 or an unknown host means fake. Other errors (403 etc.) count as
+    real, since many sites block scripts."""
+    if not url.startswith("https://"):
+        return False
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=10):
+            return True
+    except urllib.error.HTTPError as e:
+        return e.code not in (404, 410)
+    except (OSError, ValueError):
+        return False
 
 
 def ask_claude(claude, prompt):
@@ -90,8 +110,12 @@ def main():
             f'Write {args.per_category} multiple-choice quiz questions for the category "{cat}".\n\n'
             f"General directions:\n{directions}\n\n"
             "Each question has 4 answer options with exactly one correct; answer_index is the 0-based index "
-            "of the correct option. The explanation is 1-3 sentences on why that answer is right, ideally "
-            "with an interesting fact. Facts must be accurate and unambiguous: leave out anything you are unsure of."
+            "of the correct option. The explanation is 1-2 short sentences on why that answer is right, ideally "
+            "with an interesting fact. Facts must be accurate and unambiguous: leave out anything you are unsure of.\n"
+            "Every question needs a credible source that confirms the answer: `source` names it (e.g. "
+            "'Encyclopaedia Britannica: Cheetah', 'NASA: Mars Facts', an official or museum site, a major "
+            "newspaper or reference work; not blogs or forums). `source_url` is the https link to that page, "
+            "only if you are confident it exists, otherwise an empty string. Only write questions you can source."
         )
         if existing:
             prompt += "\n\nThese questions already exist, do not repeat them:\n" + "\n".join(f"- {q}" for q in existing)
@@ -101,20 +125,21 @@ def main():
             print(f"{cat}: failed")
             continue
 
-        added = 0
+        rows = []  # built before opening the DB so slow link checks don't lock it for the app
+        for q in questions:
+            if not valid(q) or q["question"] in existing:
+                continue
+            correct = q["options"][q["answer_index"]]
+            opts = q["options"][:]
+            random.shuffle(opts)  # models like to put the right answer first
+            url = str(q.get("source_url") or "").strip()
+            rows.append((cat, q["question"], json.dumps(opts), opts.index(correct), q["explanation"].strip(),
+                         q["source"].strip(), url if link_exists(url) else ""))
         with closing(db()) as con, con:
-            for q in questions:
-                if not valid(q) or q["question"] in existing:
-                    continue
-                correct = q["options"][q["answer_index"]]
-                opts = q["options"][:]
-                random.shuffle(opts)  # models like to put the right answer first
-                con.execute(
-                    "INSERT INTO questions(category, question, options, answer_index, explanation) VALUES (?,?,?,?,?)",
-                    (cat, q["question"], json.dumps(opts), opts.index(correct), q["explanation"]),
-                )
-                added += 1
-        print(f"{cat}: added {added}")
+            con.executemany(
+                "INSERT INTO questions(category, question, options, answer_index, explanation, source, source_url)"
+                " VALUES (?,?,?,?,?,?,?)", rows)
+        print(f"{cat}: added {len(rows)} ({sum(1 for r in rows if r[-1])} with a working link)")
 
 
 if __name__ == "__main__":

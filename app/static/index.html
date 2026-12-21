@@ -53,7 +53,9 @@
   #result { margin-top: 16px; border-left: 4px solid var(--right); animation: pop .2s ease-out; }
   #result.bad { border-left-color: var(--wrong); }
   #verdict { font-size: 20px; font-weight: 700; }
-  #explanation { color: #c9cdd8; margin: 8px 0 16px; }
+  #explanation { color: #c9cdd8; margin: 8px 0 6px; }
+  .source { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .source a { color: var(--accent-2); }
   .row { display: flex; gap: 10px; margin-top: 10px; }
   .row > button { flex: 1; }
   .vote.picked { border-color: var(--accent); background: #8b7bff2a; }
@@ -98,6 +100,7 @@
   <section class="card" id="result" hidden aria-live="polite">
     <div id="verdict"></div>
     <p id="explanation"></p>
+    <p class="source" id="source"></p>
     <div class="row">
       <button class="vote" id="up" aria-label="Good question">👍</button>
       <button class="vote" id="down" aria-label="Bad question">👎</button>
@@ -129,6 +132,7 @@ Question: ${q.question}
 Options: ${q.options.join(" | ")}
 Correct answer: ${answer}
 Explanation given: ${explanation}
+Source: ${last.source || "none"} ${last.source_url || ""}
 
 Give me more context: the background behind this, why it is true, a few surprising related facts, and one thing worth reading or watching if I want to go deeper. Keep it conversational and fairly short.`;
 
@@ -142,6 +146,19 @@ if (!player) {
 }
 let q = null, last = null, right = 0, total = 0;
 let chosen = JSON.parse(localStorage.getItem("categories") || "[]");
+
+// "Source: name", linked only for https URLs (never javascript: etc.).
+function sourceNode(name, url) {
+  const el = document.createElement("span");
+  if (!name) return el;
+  el.append("Source: ");
+  if (url && url.startsWith("https://")) {
+    const a = document.createElement("a");
+    a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = name;
+    el.append(a);
+  } else el.append(name);
+  return el;
+}
 
 async function api(path, body) {
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
@@ -175,7 +192,8 @@ async function loadHistory() {
   items.forEach(h => {
     const li = document.createElement("li"), s = document.createElement("small");
     li.textContent = `${mark[h.result]} ${h.question}`;
-    s.textContent = `${h.category} · Answer: ${h.answer} · ${h.explanation}`;
+    s.textContent = `${h.category} · Answer: ${h.answer} · ${h.explanation} `;
+    s.appendChild(sourceNode(h.source, h.source_url));
     li.appendChild(s);
     $("history").appendChild(li);
   });
@@ -212,6 +230,7 @@ async function choose(i) {
   $("verdict").textContent = last.correct ? "Right! 🎉" : "Not quite 😬";
   $("result").classList.toggle("bad", !last.correct);
   $("explanation").textContent = last.explanation;
+  $("source").replaceChildren(sourceNode(last.source, last.source_url));
   document.querySelectorAll(".vote").forEach(b => { b.disabled = false; b.classList.remove("picked"); });
   $("skip").hidden = true; $("result").hidden = false;
   $("result").scrollIntoView({ behavior: "smooth", block: "nearest" });
