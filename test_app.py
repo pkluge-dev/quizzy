@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import db  # noqa: E402
 from app.main import app, level_chances, pick_level  # noqa: E402
-from generate import link_exists, parse_config, valid  # noqa: E402
+from generate import is_duplicate, keywords, link_exists, parse_config, valid  # noqa: E402
 
 c = TestClient(app)
 
@@ -69,6 +69,12 @@ assert thumbs(q["id"]) == (1, 0)
 h = c.get("/api/history?player=a").json()
 assert [x["result"] for x in h] == ["skip", "right"] and h[1]["text"]["en"]["answer"] == "y"
 assert c.get("/api/history?player=nobody").json() == []
+
+# reset: only this player's answered questions are forgotten; shared votes stay
+c.post("/api/answer", json={"player": "r", "question_id": q["id"], "choice": 0})
+assert c.post("/api/reset", json={"player": "r"}).json()["ok"]
+assert c.get("/api/history?player=r").json() == [] and len(c.get("/api/history?player=a").json()) == 2
+assert thumbs(q["id"]) == (1, 0)
 
 # category filter
 with db() as con:
@@ -124,6 +130,11 @@ assert not valid({**good, "difficulty": 0}) and not valid({**good, "difficulty":
 assert not valid({**good, "options_de": ["a", "b"]}) and not valid({**good, "question_de": ""})
 assert not valid({**good, "answer_index": 3}) and not valid({**good, "options": ["a", "a"]}) and not valid({"question": "Q"})
 assert not valid({**good, "source": " "}) and not valid({**good, "explanation": "x" * 401})
+seen = [keywords("Which lake holds about 20% of the world's unfrozen fresh water? Lake Baikal"),
+        keywords("What is the capital of Australia? Canberra")]
+assert is_duplicate("Lake Baikal contains roughly what share of Earth's unfrozen fresh water? About 20%", seen)
+assert not is_duplicate("What is the capital of Canada? Ottawa", seen)
+assert not is_duplicate("What is the deepest lake on Earth? Lake Baikal", seen)  # same answer, other fact
 assert not link_exists("") and not link_exists("javascript:alert(1)") and not link_exists("http://example.com")
 
 assert c.get("/").status_code == 200

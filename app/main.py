@@ -128,6 +128,18 @@ def answer(a: Answer):
             "source": q["source"], "source_url": q["source_url"]}
 
 
+class Player(BaseModel):
+    player: str = Field(min_length=1, max_length=40)
+
+
+@app.post("/api/reset")
+def reset(p: Player):
+    # Forgets which questions this player has seen (and so their history); shared votes stay.
+    with closing(db()) as con, con:
+        con.execute("DELETE FROM plays WHERE player=?", (p.player,))
+    return {"ok": True}
+
+
 class Vote(BaseModel):
     player: str = Field(min_length=1, max_length=40)
     question_id: int

@@ -94,6 +94,7 @@
   #history li { padding: 10px 0; border-top: 1px solid var(--line); }
   #history li:first-child { border-top: none; }
   #history small { display: block; color: var(--muted); margin-top: 2px; }
+  #reset { margin-top: 8px; }
 
   @keyframes pop { from { opacity: 0; transform: translateY(6px); } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -146,6 +147,7 @@
   <details id="historyBox">
     <summary data-t="hist"></summary>
     <ol id="history"></ol>
+    <button class="ghost" id="reset" data-t="reset"></button>
   </details>
 </main>
 
@@ -184,11 +186,13 @@ const T = {
   en: { score: "Score", skip: "Hold to skip", good: "Good question", bad: "Bad question", share: "Share to Claude",
         open: "Open in Claude", next: "Next question →", cats: "Categories", catsHint: "· none picked = all",
         hist: "Last 5 questions", right: "Right! 🎉", wrong: "Not quite 😬", nothing: "Nothing yet.",
-        answer: "Answer", source: "Source", difficulty: "Hard questions", levels: ["", "Easy", "Medium", "Hard"] },
+        answer: "Answer", source: "Source", difficulty: "Hard questions", levels: ["", "Easy", "Medium", "Hard"],
+        reset: "Reset answered questions", resetAsk: "Start over? All questions count as new again and your history is cleared." },
   de: { score: "Punkte", skip: "Halten zum Überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
         open: "In Claude öffnen", next: "Nächste Frage →", cats: "Kategorien", catsHint: "· keine gewählt = alle",
         hist: "Letzte 5 Fragen", right: "Richtig! 🎉", wrong: "Leider falsch 😬", nothing: "Noch nichts.",
-        answer: "Antwort", source: "Quelle", difficulty: "Schwere Fragen", levels: ["", "Leicht", "Mittel", "Schwer"] },
+        answer: "Antwort", source: "Quelle", difficulty: "Schwere Fragen", levels: ["", "Leicht", "Mittel", "Schwer"],
+        reset: "Beantwortete Fragen zurücksetzen", resetAsk: "Neu anfangen? Alle Fragen gelten wieder als neu und dein Verlauf wird gelöscht." },
 };
 let lang = localStorage.getItem("lang") || (navigator.language.startsWith("de") ? "de" : "en");
 
@@ -387,6 +391,12 @@ document.querySelectorAll(".vote").forEach(b => b.onclick = () => {
 });
 $("next").onclick = () => { load(); window.scrollTo({ top: 0, behavior: "smooth" }); };
 $("historyBox").ontoggle = loadHistory;
+$("reset").onclick = async () => {
+  if (!confirm(T[lang].resetAsk)) return;
+  await api("/api/reset", { player });
+  right = total = 0; $("score").textContent = "0 / 0";
+  loadHistory();
+};
 $("claude").onclick = () => window.open("https://claude.ai/new?q=" + encodeURIComponent(claudeText()), "_blank");
 // Share sheet: pick the Claude app on iOS. Falls back to the claude.ai link.
 $("share").onclick = async () => {

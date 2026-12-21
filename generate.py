@@ -11,6 +11,7 @@ Needs the `claude` CLI installed and logged in (run `claude` once and /login).
 import argparse
 import json
 import random
+import re
 import shutil
 import subprocess
 import urllib.error
@@ -96,6 +97,21 @@ def valid(q):
             and options("options") and options("options_de") and len(q["options"]) == len(q["options_de"])
             and isinstance(i, int) and 0 <= i < len(q["options"])
             and q.get("difficulty") in (1, 2, 3))
+
+
+FILLER = {"which", "what", "where", "when", "does", "this", "that", "with", "from", "about", "have", "their",
+          "there", "these", "most", "known", "called", "name", "also", "into", "than", "many", "much", "were"}
+
+
+def keywords(text):
+    return {w for w in re.findall(r"\w+", text.lower()) if len(w) > 3 and w not in FILLER}
+
+
+def is_duplicate(text, existing):
+    """`text` is a question plus its correct answer; `existing` holds the keyword sets of stored ones.
+    Sharing most keywords means it asks about the same fact, even when worded differently."""
+    words = keywords(text)
+    return any(len(words & other) >= 0.6 * min(len(words), len(other)) for other in existing if words and other)
 
 
 def link_exists(url):
@@ -211,7 +227,10 @@ def main():
 
     for cat in cats:
         with closing(db()) as con:
-            existing = [r[0] for r in con.execute("SELECT question FROM questions WHERE category=?", (cat,))]
+            stored = con.execute("SELECT question, options, answer_index FROM questions WHERE category=?",
+                                 (cat,)).fetchall()
+        existing = [r["question"] for r in stored]
+        seen = [keywords(f"{r['question']} {json.loads(r['options'])[r['answer_index']]}") for r in stored]
         prompt = (
             f'Write {args.per_category} multiple-choice quiz questions for the category "{cat}".\n\n'
             f"General directions:\n{directions}\n\n"
@@ -229,7 +248,7 @@ def main():
             "works in one language.\n"
             f"Rate each question's {DIFFICULTY_SCALE}."
         )
-        if existing:
+        if existing:  # shortcut: whole list in the prompt is cheap now; trim it past ~300 per category
             prompt += "\n\nThese questions already exist, do not repeat them:\n" + "\n".join(f"- {q}" for q in existing)
 
         questions = ask_claude(claude, prompt, SCHEMA, "questions", web=True)
@@ -237,14 +256,19 @@ def main():
             print(f"{cat}: failed")
             continue
 
-        rows, no_link = [], 0  # built before opening the DB so slow link checks don't lock it for the app
+        rows, no_link, dupes = [], 0, 0  # built before opening the DB so slow link checks don't lock it for the app
         for q in questions:
-            if not valid(q) or q["question"] in existing:
+            if not valid(q):
+                continue
+            text = f"{q['question']} {q['options'][q['answer_index']]}"
+            if is_duplicate(text, seen):
+                dupes += 1
                 continue
             url = str(q.get("source_url") or "").strip()
             if not link_exists(url):  # a working source link is required
                 no_link += 1
                 continue
+            seen.append(keywords(text))  # also catches repeats within this batch
             # Shuffle (models like to put the right answer first), same order for both languages.
             order = list(range(len(q["options"])))
             random.shuffle(order)
@@ -256,7 +280,7 @@ def main():
             con.executemany(
                 "INSERT INTO questions(category, question, options, answer_index, explanation, question_de,"
                 " options_de, explanation_de, source, source_url, difficulty) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
-        print(f"{cat}: added {len(rows)}, dropped {no_link} without a working link")
+        print(f"{cat}: added {len(rows)}, dropped {dupes} duplicates and {no_link} without a working link")
 
 
 if __name__ == "__main__":
