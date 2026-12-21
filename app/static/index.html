@@ -53,6 +53,13 @@
 
   .ghost { background: none; border-color: transparent; color: var(--muted); width: 100%; margin-top: 8px; }
   .ghost:hover { color: var(--text); }
+  /* Hold-to-skip: the bar behind the label fills over 1s while held. */
+  #skip { position: relative; overflow: hidden; isolation: isolate; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; touch-action: manipulation; }
+  #skip::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #8b7bff40;
+    transform: scaleX(0); transform-origin: left; transition: transform .2s ease-out; }
+  #skip.holding { color: var(--text); }
+  #skip.holding::before { transform: scaleX(1); transition: transform 1s linear; }
 
   #result { margin-top: 16px; border-left: 4px solid var(--right); animation: pop .2s ease-out; }
   #result.bad { border-left-color: var(--wrong); }
@@ -159,11 +166,11 @@ Gib mir mehr Kontext: den Hintergrund, warum das stimmt, ein paar überraschende
 };
 
 const T = {
-  en: { score: "Score", skip: "Skip this question", good: "Good question", bad: "Bad question", share: "Share to Claude",
+  en: { score: "Score", skip: "Hold to skip", good: "Good question", bad: "Bad question", share: "Share to Claude",
         open: "Open in Claude", next: "Next question →", cats: "Categories", catsHint: "· none picked = all",
         hist: "Last 5 questions", right: "Right! 🎉", wrong: "Not quite 😬", nothing: "Nothing yet.",
         answer: "Answer", source: "Source" },
-  de: { score: "Punkte", skip: "Frage überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
+  de: { score: "Punkte", skip: "Halten zum Überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
         open: "In Claude öffnen", next: "Nächste Frage →", cats: "Kategorien", catsHint: "· keine gewählt = alle",
         hist: "Letzte 5 Fragen", right: "Richtig! 🎉", wrong: "Leider falsch 😬", nothing: "Noch nichts.",
         answer: "Antwort", source: "Quelle" },
@@ -319,7 +326,23 @@ function setLang(l) {
 }
 document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => setLang(b.dataset.lang));
 
-$("skip").onclick = async () => { await vote("skip"); load(); };
+// Skip only after holding the button for HOLD_MS (touch, mouse, or Enter/Space); releasing early cancels.
+const HOLD_MS = 1000;  // keep in sync with the 1s transition on #skip.holding::before
+let holdTimer = null;
+function startHold(e) {
+  if (holdTimer || (e.type === "keydown" && (e.repeat || !["Enter", " "].includes(e.key)))) return;
+  e.preventDefault();
+  $("skip").classList.add("holding");
+  holdTimer = setTimeout(async () => { cancelHold(); await vote("skip"); load(); }, HOLD_MS);
+}
+function cancelHold() {
+  clearTimeout(holdTimer); holdTimer = null;
+  $("skip").classList.remove("holding");
+}
+$("skip").addEventListener("pointerdown", startHold);
+$("skip").addEventListener("keydown", startHold);
+["pointerup", "pointerleave", "pointercancel", "keyup", "blur"].forEach(ev => $("skip").addEventListener(ev, cancelHold));
+$("skip").addEventListener("contextmenu", e => e.preventDefault());  // no long-press menu on phones
 document.querySelectorAll(".vote").forEach(b => b.onclick = async () => {
   document.querySelectorAll(".vote").forEach(x => x.disabled = true);
   b.classList.add("picked");
