@@ -39,7 +39,7 @@
   .level { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 16px;
     background: var(--card); border: 1px solid var(--line); border-radius: 16px; font-size: 14px; color: var(--muted); }
   .level input { flex: 1; accent-color: var(--accent); }
-  .level b { color: var(--text); min-width: 4.5em; text-align: right; }
+  .level b { color: var(--text); min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
   .pill.diff { color: var(--accent); background: #8b7bff1f; margin-left: 6px; }
   .pill { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
     color: var(--accent-2); background: #5fd4c41a; border-radius: 999px; padding: 3px 10px; }
@@ -113,7 +113,7 @@
 
   <label class="level">
     <span data-t="difficulty"></span>
-    <input type="range" id="difficulty" min="1" max="3" step="1">
+    <input type="range" id="difficulty" min="0" max="100" step="5">
     <b id="difficultyName"></b>
   </label>
 
@@ -184,11 +184,11 @@ const T = {
   en: { score: "Score", skip: "Hold to skip", good: "Good question", bad: "Bad question", share: "Share to Claude",
         open: "Open in Claude", next: "Next question →", cats: "Categories", catsHint: "· none picked = all",
         hist: "Last 5 questions", right: "Right! 🎉", wrong: "Not quite 😬", nothing: "Nothing yet.",
-        answer: "Answer", source: "Source", difficulty: "Difficulty", levels: ["", "Easy", "Medium", "Hard"] },
+        answer: "Answer", source: "Source", difficulty: "Hard questions", levels: ["", "Easy", "Medium", "Hard"] },
   de: { score: "Punkte", skip: "Halten zum Überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
         open: "In Claude öffnen", next: "Nächste Frage →", cats: "Kategorien", catsHint: "· keine gewählt = alle",
         hist: "Letzte 5 Fragen", right: "Richtig! 🎉", wrong: "Leider falsch 😬", nothing: "Noch nichts.",
-        answer: "Antwort", source: "Quelle", difficulty: "Schwierigkeit", levels: ["", "Leicht", "Mittel", "Schwer"] },
+        answer: "Antwort", source: "Quelle", difficulty: "Schwere Fragen", levels: ["", "Leicht", "Mittel", "Schwer"] },
 };
 let lang = localStorage.getItem("lang") || (navigator.language.startsWith("de") ? "de" : "en");
 
@@ -202,8 +202,9 @@ if (!player) {
 }
 let q = null, last = null, right = 0, total = 0;
 let chosen = JSON.parse(localStorage.getItem("categories") || "[]");
-// 1 easy, 2 medium, 3 hard. Applies from the next question; it shifts the odds, it doesn't filter.
-let difficulty = Number(localStorage.getItem("difficulty")) || 2;
+// Slider: % chance that the next question is a hard one (the rest shifts from easy to medium). Applies
+// from the next question.
+let hard = Number(localStorage.getItem("hard") ?? 30);
 
 // "Source: name", linked only for https URLs (never javascript: etc.).
 function sourceNode(name, url) {
@@ -284,7 +285,7 @@ function renderResult() {
 async function load() {
   $("result").hidden = true; $("options").innerHTML = ""; last = null;
   try {
-    const params = new URLSearchParams({ player, difficulty });
+    const params = new URLSearchParams({ player, hard });
     chosen.forEach(c => params.append("category", c));
     q = await api("/api/question?" + params);
   } catch (e) {
@@ -342,15 +343,15 @@ function setLang(l) {
     b.classList.toggle("on", b.dataset.lang === l);
     b.setAttribute("aria-pressed", b.dataset.lang === l);
   });
-  $("difficultyName").textContent = T[l].levels[difficulty];
   renderQuestion(); renderResult(); renderHistory();
 }
 
-$("difficulty").value = difficulty;
+$("difficulty").value = hard;
+$("difficultyName").textContent = hard + "%";
 $("difficulty").oninput = () => {
-  difficulty = Number($("difficulty").value);
-  localStorage.setItem("difficulty", difficulty);
-  $("difficultyName").textContent = T[lang].levels[difficulty];
+  hard = Number($("difficulty").value);
+  localStorage.setItem("hard", hard);
+  $("difficultyName").textContent = hard + "%";
 };
 document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => setLang(b.dataset.lang));
 

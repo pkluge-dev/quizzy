@@ -17,7 +17,7 @@ old.close()
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import db  # noqa: E402
-from app.main import app  # noqa: E402
+from app.main import app, level_chances, pick_level  # noqa: E402
 from generate import link_exists, parse_config, valid  # noqa: E402
 
 c = TestClient(app)
@@ -90,24 +90,29 @@ r = c.post("/api/answer", json={"player": "c", "question_id": bi["id"], "choice"
 assert r["correct"] and r["explanation"] == {"en": "because", "de": "weil"}
 assert c.get("/api/history?player=c").json()[0]["text"]["de"]["answer"] == "ja"
 
-# difficulty: the slider shifts the odds towards questions of that level; out of range is refused
+# difficulty slider: % chance of a hard question, the rest moving from easy to medium
+for h in (0, 0.3, 0.5, 1):
+    assert abs(sum(level_chances(h).values()) - 1) < 1e-9
+assert level_chances(0) == {1: 1, 2: 0, 3: 0} and level_chances(1)[3] == 1
+assert pick_level({3}, 0) == 3  # nothing easy left: take what's there
+assert pick_level({1, 3}, 0.5) in (1, 3) and pick_level({2, 3}, 0) == 2  # nearest to "easy"
+
 with db() as con:
-    for level in (1, 3):
+    for level in (1, 2, 3):
         con.execute("INSERT INTO questions(category, question, options, answer_index, explanation, difficulty)"
                     " VALUES (?,?,?,?,?,?)", ("Lvl", f"L{level}", json.dumps(["x", "y"]), 0, "e", level))
 
 
-def draws(level):
-    picks = [c.get(f"/api/question?player=d&category=Lvl&difficulty={level}").json()["difficulty"] for _ in range(200)]
-    return picks.count(1), picks.count(3)
+def draws(hard):
+    picks = [c.get(f"/api/question?player=d&category=Lvl&hard={hard}").json()["difficulty"] for _ in range(300)]
+    return [picks.count(lvl) for lvl in (1, 2, 3)]
 
 
-easy, hard = draws(1)
-assert easy > hard * 5, (easy, hard)  # weights 1 vs 0.05: about 95% easy
-easy, hard = draws(3)
-assert hard > easy * 5, (easy, hard)
-assert c.get("/api/question?player=d&difficulty=4").status_code == 422
-assert c.get("/api/question?player=d&category=Lvl").status_code == 200  # default: medium
+assert draws(0) == [300, 0, 0] and draws(100) == [0, 0, 300]
+easy, medium, hard = draws(50)  # expected 25% / 25% / 50%
+assert 105 < hard < 195 and easy > 40 and medium > 40, (easy, medium, hard)
+assert c.get("/api/question?player=d&hard=101").status_code == 422
+assert c.get("/api/question?player=d&category=Lvl").status_code == 200  # default: 30%
 
 d, cats = parse_config("# Directions\nBe fun.\n# Categories\n- Geo\n- Music\n")
 assert cats == ["Geo", "Music"] and "Be fun." in d and "Geo" not in d

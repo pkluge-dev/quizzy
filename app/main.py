@@ -11,17 +11,27 @@ from pydantic import BaseModel, Field
 from app.db import db
 
 
-# How much a question counts by its distance from the chosen difficulty: on target, one step off, two off.
-# A preference, not a filter, so a player never runs out of questions.
-DIFFICULTY_WEIGHT = (1, 0.25, 0.05)
-
-
-def weight(q, cat_score, difficulty):
+def weight(q, cat_score):
     # Votes are shared by everyone: liked questions/categories come up more, disliked/skipped less.
     q_w = min(3, max(0.1, 1 + 0.5 * (q["ups"] - q["downs"]) - 0.25 * q["skips"]))
     c_w = min(3, max(0.2, 1 + 0.1 * cat_score))
-    d_w = DIFFICULTY_WEIGHT[abs((q["difficulty"] or 2) - difficulty)]  # unrated counts as medium
-    return q_w * c_w * d_w
+    return q_w * c_w
+
+
+def level_chances(hard):
+    """The slider value `hard` (0..1) is the chance of a hard question; the rest moves gradually from
+    all-easy to medium: easy (1-h)^2, medium h(1-h), hard h. Sums to 1."""
+    return {1: (1 - hard) ** 2, 2: hard * (1 - hard), 3: hard}
+
+
+def pick_level(available, hard):
+    """Draws a difficulty level among those that still have questions. If none of the wanted levels has
+    any left, takes the available level closest to the slider (0% = easy, 100% = hard)."""
+    chances = level_chances(hard)
+    wanted = [lvl for lvl in available if chances[lvl] > 0]
+    if not wanted:
+        return min(available, key=lambda lvl: abs(lvl - (1 + 2 * hard)))
+    return random.choices(wanted, weights=[chances[lvl] for lvl in wanted])[0]
 
 
 LANGS = ("en", "de")
@@ -52,7 +62,7 @@ def categories():
 
 @app.get("/api/question")
 def question(player: str = Query(..., min_length=1, max_length=40), category: list[str] = Query([]),
-             difficulty: int = Query(2, ge=1, le=3)):
+             hard: int = Query(30, ge=0, le=100)):  # % chance of a hard question
     def chosen(rows):  # no categories chosen = all categories
         return [r for r in rows if not category or r["category"] in category]
 
@@ -67,7 +77,10 @@ def question(player: str = Query(..., min_length=1, max_length=40), category: li
         cats = dict(con.execute(
             "SELECT category, SUM(ups) - SUM(downs) - 0.5 * SUM(skips) FROM questions GROUP BY category"
         ).fetchall())
-    q = random.choices(rows, weights=[weight(r, cats[r["category"]], difficulty) for r in rows])[0]
+    # First the difficulty level (slider), then a question at that level (votes and categories).
+    level = pick_level({r["difficulty"] or 2 for r in rows}, hard / 100)  # unrated counts as medium
+    rows = [r for r in rows if (r["difficulty"] or 2) == level]
+    q = random.choices(rows, weights=[weight(r, cats[r["category"]]) for r in rows])[0]
     # Both languages at once so the frontend can switch without changing the question.
     text = {}
     for lang in LANGS:
