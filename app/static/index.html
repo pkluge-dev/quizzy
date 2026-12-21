@@ -36,6 +36,11 @@
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 20px; box-shadow: 0 10px 30px #0006; }
+  .level { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 10px 16px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px; font-size: 14px; color: var(--muted); }
+  .level input { flex: 1; accent-color: var(--accent); }
+  .level b { color: var(--text); min-width: 4.5em; text-align: right; }
+  .pill.diff { color: var(--accent); background: #8b7bff1f; margin-left: 6px; }
   .pill { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
     color: var(--accent-2); background: #5fd4c41a; border-radius: 999px; padding: 3px 10px; }
   h1 { font-size: 22px; line-height: 1.35; margin: 12px 0 18px; }
@@ -106,8 +111,14 @@
     </span>
   </header>
 
+  <label class="level">
+    <span data-t="difficulty"></span>
+    <input type="range" id="difficulty" min="1" max="3" step="1">
+    <b id="difficultyName"></b>
+  </label>
+
   <section class="card">
-    <span class="pill" id="category" hidden></span>
+    <span class="pill" id="category" hidden></span><span class="pill diff" id="questionLevel" hidden></span>
     <h1 id="question">…</h1>
     <div id="options"></div>
     <button class="ghost" id="skip" data-t="skip" hidden></button>
@@ -169,11 +180,11 @@ const T = {
   en: { score: "Score", skip: "Hold to skip", good: "Good question", bad: "Bad question", share: "Share to Claude",
         open: "Open in Claude", next: "Next question →", cats: "Categories", catsHint: "· none picked = all",
         hist: "Last 5 questions", right: "Right! 🎉", wrong: "Not quite 😬", nothing: "Nothing yet.",
-        answer: "Answer", source: "Source" },
+        answer: "Answer", source: "Source", difficulty: "Difficulty", levels: ["", "Easy", "Medium", "Hard"] },
   de: { score: "Punkte", skip: "Halten zum Überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
         open: "In Claude öffnen", next: "Nächste Frage →", cats: "Kategorien", catsHint: "· keine gewählt = alle",
         hist: "Letzte 5 Fragen", right: "Richtig! 🎉", wrong: "Leider falsch 😬", nothing: "Noch nichts.",
-        answer: "Antwort", source: "Quelle" },
+        answer: "Antwort", source: "Quelle", difficulty: "Schwierigkeit", levels: ["", "Leicht", "Mittel", "Schwer"] },
 };
 let lang = localStorage.getItem("lang") || (navigator.language.startsWith("de") ? "de" : "en");
 
@@ -187,6 +198,8 @@ if (!player) {
 }
 let q = null, last = null, right = 0, total = 0;
 let chosen = JSON.parse(localStorage.getItem("categories") || "[]");
+// 1 easy, 2 medium, 3 hard. Applies from the next question; it shifts the odds, it doesn't filter.
+let difficulty = Number(localStorage.getItem("difficulty")) || 2;
 
 // "Source: name", linked only for https URLs (never javascript: etc.).
 function sourceNode(name, url) {
@@ -253,6 +266,7 @@ function renderQuestion() {
   if (!q) return;
   const t = q.text[lang];
   $("question").textContent = t.question;
+  $("questionLevel").textContent = T[lang].levels[q.difficulty] || "";
   $("options").querySelectorAll(".opt").forEach((el, i) => el.textContent = t.options[i]);
 }
 
@@ -266,14 +280,16 @@ function renderResult() {
 async function load() {
   $("result").hidden = true; $("options").innerHTML = ""; last = null;
   try {
-    const params = new URLSearchParams({ player });
+    const params = new URLSearchParams({ player, difficulty });
     chosen.forEach(c => params.append("category", c));
     q = await api("/api/question?" + params);
   } catch (e) {
     q = null;
-    $("question").textContent = e.message; $("category").hidden = $("skip").hidden = true; return;
+    $("question").textContent = e.message;
+    $("category").hidden = $("questionLevel").hidden = $("skip").hidden = true; return;
   }
   $("category").textContent = q.category; $("category").hidden = false;
+  $("questionLevel").hidden = !q.difficulty;  // unrated questions get no label
   $("skip").hidden = false;
   q.text[lang].options.forEach((_, i) => {
     const b = document.createElement("button"), letter = document.createElement("span"), opt = document.createElement("span");
@@ -322,8 +338,16 @@ function setLang(l) {
     b.classList.toggle("on", b.dataset.lang === l);
     b.setAttribute("aria-pressed", b.dataset.lang === l);
   });
+  $("difficultyName").textContent = T[l].levels[difficulty];
   renderQuestion(); renderResult(); renderHistory();
 }
+
+$("difficulty").value = difficulty;
+$("difficulty").oninput = () => {
+  difficulty = Number($("difficulty").value);
+  localStorage.setItem("difficulty", difficulty);
+  $("difficultyName").textContent = T[lang].levels[difficulty];
+};
 document.querySelectorAll("[data-lang]").forEach(b => b.onclick = () => setLang(b.dataset.lang));
 
 // Skip only after holding the button for HOLD_MS (touch, mouse, or Enter/Space); releasing early cancels.

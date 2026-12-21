@@ -17,6 +17,9 @@ For the homeserver with hourly auto-updates from GitHub, follow [deploy/README.m
    and writes to `data/quiz.db`, the same file the container reads. Run it again any time to add more;
    it tells the model which questions already exist.
 
+New questions get a difficulty (easy / medium / hard) from Haiku. To rate questions that don't have one yet
+(e.g. ones generated before this existed), run `python3 generate.py --rate`.
+
 ## Data
 
 Everything is in one SQLite file, `data/quiz.db`: table `questions` (category, question, options, correct index,

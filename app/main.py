@@ -11,11 +11,17 @@ from pydantic import BaseModel, Field
 from app.db import db
 
 
-def weight(q, cat_score):
+# How much a question counts by its distance from the chosen difficulty: on target, one step off, two off.
+# A preference, not a filter, so a player never runs out of questions.
+DIFFICULTY_WEIGHT = (1, 0.25, 0.05)
+
+
+def weight(q, cat_score, difficulty):
     # Votes are shared by everyone: liked questions/categories come up more, disliked/skipped less.
     q_w = min(3, max(0.1, 1 + 0.5 * (q["ups"] - q["downs"]) - 0.25 * q["skips"]))
     c_w = min(3, max(0.2, 1 + 0.1 * cat_score))
-    return q_w * c_w
+    d_w = DIFFICULTY_WEIGHT[abs((q["difficulty"] or 2) - difficulty)]  # unrated counts as medium
+    return q_w * c_w * d_w
 
 
 LANGS = ("en", "de")
@@ -45,7 +51,8 @@ def categories():
 
 
 @app.get("/api/question")
-def question(player: str = Query(..., min_length=1, max_length=40), category: list[str] = Query([])):
+def question(player: str = Query(..., min_length=1, max_length=40), category: list[str] = Query([]),
+             difficulty: int = Query(2, ge=1, le=3)):
     def chosen(rows):  # no categories chosen = all categories
         return [r for r in rows if not category or r["category"] in category]
 
@@ -60,13 +67,13 @@ def question(player: str = Query(..., min_length=1, max_length=40), category: li
         cats = dict(con.execute(
             "SELECT category, SUM(ups) - SUM(downs) - 0.5 * SUM(skips) FROM questions GROUP BY category"
         ).fetchall())
-    q = random.choices(rows, weights=[weight(r, cats[r["category"]]) for r in rows])[0]
+    q = random.choices(rows, weights=[weight(r, cats[r["category"]], difficulty) for r in rows])[0]
     # Both languages at once so the frontend can switch without changing the question.
     text = {}
     for lang in LANGS:
         question_text, options, _ = localized(q, lang)
         text[lang] = {"question": question_text, "options": options}
-    return {"id": q["id"], "category": q["category"], "text": text}
+    return {"id": q["id"], "category": q["category"], "difficulty": q["difficulty"], "text": text}
 
 
 @app.get("/api/history")

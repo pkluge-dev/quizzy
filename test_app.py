@@ -30,7 +30,7 @@ with db() as con:
                     " VALUES (?,?,?,?,?,?,?)", ("Cat", f"Q{i}", json.dumps(["x", "y"]), 1, "because", "Britannica", ""))
 
 q = c.get("/api/question?player=a").json()
-assert set(q) == {"id", "category", "text"} and set(q["text"]["en"]) == {"question", "options"}  # answer not leaked
+assert set(q) == {"id", "category", "difficulty", "text"} and set(q["text"]["en"]) == {"question", "options"}  # answer not leaked
 r = c.post("/api/answer", json={"player": "a", "question_id": q["id"], "choice": 1}).json()
 assert r["correct"] and r["answer_index"] == 1 and r["explanation"]["en"] == "because" and r["source"] == "Britannica"
 
@@ -90,12 +90,32 @@ r = c.post("/api/answer", json={"player": "c", "question_id": bi["id"], "choice"
 assert r["correct"] and r["explanation"] == {"en": "because", "de": "weil"}
 assert c.get("/api/history?player=c").json()[0]["text"]["de"]["answer"] == "ja"
 
+# difficulty: the slider shifts the odds towards questions of that level; out of range is refused
+with db() as con:
+    for level in (1, 3):
+        con.execute("INSERT INTO questions(category, question, options, answer_index, explanation, difficulty)"
+                    " VALUES (?,?,?,?,?,?)", ("Lvl", f"L{level}", json.dumps(["x", "y"]), 0, "e", level))
+
+
+def draws(level):
+    picks = [c.get(f"/api/question?player=d&category=Lvl&difficulty={level}").json()["difficulty"] for _ in range(200)]
+    return picks.count(1), picks.count(3)
+
+
+easy, hard = draws(1)
+assert easy > hard * 5, (easy, hard)  # weights 1 vs 0.05: about 95% easy
+easy, hard = draws(3)
+assert hard > easy * 5, (easy, hard)
+assert c.get("/api/question?player=d&difficulty=4").status_code == 422
+assert c.get("/api/question?player=d&category=Lvl").status_code == 200  # default: medium
+
 d, cats = parse_config("# Directions\nBe fun.\n# Categories\n- Geo\n- Music\n")
 assert cats == ["Geo", "Music"] and "Be fun." in d and "Geo" not in d
 
 good = {"question": "Q", "options": ["a", "b", "c"], "answer_index": 2, "explanation": "e", "source": "NASA",
-        "question_de": "F", "options_de": ["a", "b", "c"], "explanation_de": "e"}
+        "question_de": "F", "options_de": ["a", "b", "c"], "explanation_de": "e", "difficulty": 3}
 assert valid(good)
+assert not valid({**good, "difficulty": 0}) and not valid({**good, "difficulty": "hard"})
 assert not valid({**good, "options_de": ["a", "b"]}) and not valid({**good, "question_de": ""})
 assert not valid({**good, "answer_index": 3}) and not valid({**good, "options": ["a", "a"]}) and not valid({"question": "Q"})
 assert not valid({**good, "source": " "}) and not valid({**good, "explanation": "x" * 401})

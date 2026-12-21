@@ -24,7 +24,11 @@ def db():
     con.executescript(SCHEMA)
     # Columns added later; ALTER so existing databases keep working (old questions get no source).
     cols = {r[1] for r in con.execute("PRAGMA table_info(questions)")}
-    for col in ("source", "source_url", "question_de", "options_de", "explanation_de"):
+    added = {"source": "TEXT NOT NULL DEFAULT ''", "source_url": "TEXT NOT NULL DEFAULT ''",
+             "question_de": "TEXT NOT NULL DEFAULT ''", "options_de": "TEXT NOT NULL DEFAULT ''",
+             "explanation_de": "TEXT NOT NULL DEFAULT ''",
+             "difficulty": "INTEGER NOT NULL DEFAULT 0"}  # 1 easy, 2 medium, 3 hard; 0 = not rated yet
+    for col, decl in added.items():
         if col not in cols:
-            con.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+            con.execute(f"ALTER TABLE questions ADD COLUMN {col} {decl}")
     return con

@@ -2,6 +2,7 @@
 and add them to the database. Standard library only: run it on the server, not in the container.
 
 Usage: python3 generate.py [--per-category 10] [--config quiz_config.md]
+       python3 generate.py --rate    # give a difficulty to questions that don't have one yet
 Needs the `claude` CLI installed and logged in (run `claude` once and /login).
 """
 import argparse
@@ -29,11 +30,25 @@ SCHEMA = {
             "explanation_de": {"type": "string"},
             "source": {"type": "string"},
             "source_url": {"type": "string"},
+            "difficulty": {"type": "integer"},
         },
         "required": ["question", "options", "answer_index", "explanation",
-                     "question_de", "options_de", "explanation_de", "source", "source_url"],
+                     "question_de", "options_de", "explanation_de", "source", "source_url", "difficulty"],
     }}},
     "required": ["questions"],
+}
+
+DIFFICULTY_SCALE = ("difficulty: 1 = easy (most adults know it), 2 = medium (general knowledge, needs some "
+                    "thought), 3 = hard (enthusiast knowledge, but still fair to guess)")
+
+RATE_SCHEMA = {
+    "type": "object",
+    "properties": {"ratings": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}, "difficulty": {"type": "integer"}},
+        "required": ["id", "difficulty"],
+    }}},
+    "required": ["ratings"],
 }
 
 
@@ -66,7 +81,8 @@ def valid(q):
             and text("explanation", 400) and text("explanation_de", 500)  # short; German runs a bit longer
             and text("source")  # every answer needs a source
             and options("options") and options("options_de") and len(q["options"]) == len(q["options_de"])
-            and isinstance(i, int) and 0 <= i < len(q["options"]))
+            and isinstance(i, int) and 0 <= i < len(q["options"])
+            and q.get("difficulty") in (1, 2, 3))
 
 
 def link_exists(url):
@@ -83,10 +99,10 @@ def link_exists(url):
         return False
 
 
-def ask_claude(claude, prompt):
-    """Returns the list of questions, or None if the CLI call failed."""
+def ask_claude(claude, prompt, schema, key):
+    """Returns the list under `key` in Haiku's structured output, or None if the CLI call failed."""
     proc = subprocess.run(
-        [claude, "-p", "--model", "haiku", "--output-format", "json", "--json-schema", json.dumps(SCHEMA)],
+        [claude, "-p", "--model", "haiku", "--output-format", "json", "--json-schema", json.dumps(schema)],
         input=prompt, capture_output=True, text=True, encoding="utf-8",
     )
     try:
@@ -97,18 +113,47 @@ def ask_claude(claude, prompt):
     if out.get("is_error") or not isinstance(out.get("structured_output"), dict):
         print(out.get("result"))
         return None
-    return out["structured_output"].get("questions") or []
+    return out["structured_output"].get(key) or []
+
+
+def rate_existing(claude, batch_size=40):
+    """Has Haiku rate the difficulty of questions stored without one (difficulty 0)."""
+    with closing(db()) as con:
+        rows = con.execute("SELECT id, question, options, answer_index FROM questions WHERE difficulty = 0").fetchall()
+    print(f"{len(rows)} questions to rate")
+    for start in range(0, len(rows), batch_size):
+        batch = rows[start:start + batch_size]
+        prompt = (
+            "Rate how hard each quiz question is for a general audience of friends and family, mixed ages. "
+            f"Use this scale: {DIFFICULTY_SCALE}. Return exactly one rating per id.\n\n"
+            + "\n".join(f"{r['id']}: {r['question']} (answer: {json.loads(r['options'])[r['answer_index']]})"
+                        for r in batch)
+        )
+        ratings = ask_claude(claude, prompt, RATE_SCHEMA, "ratings")
+        if ratings is None:
+            print(f"batch {start // batch_size + 1}: failed")
+            continue
+        ids = {r["id"] for r in batch}
+        good = [(x["difficulty"], x["id"]) for x in ratings
+                if isinstance(x, dict) and x.get("id") in ids and x.get("difficulty") in (1, 2, 3)]
+        with closing(db()) as con, con:
+            con.executemany("UPDATE questions SET difficulty = ? WHERE id = ?", good)
+        print(f"batch {start // batch_size + 1}: rated {len(good)} of {len(batch)}")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-category", type=int, default=10)
     ap.add_argument("--config", default="quiz_config.md")
+    ap.add_argument("--rate", action="store_true", help="only rate the difficulty of unrated questions")
     args = ap.parse_args()
 
     claude = shutil.which("claude")
     if not claude:
         raise SystemExit("`claude` CLI not found: install Claude Code and log in first.")
+    if args.rate:
+        rate_existing(claude)
+        return
     with open(args.config, encoding="utf-8") as f:
         directions, cats = parse_config(f.read())
     if not cats:
@@ -130,12 +175,13 @@ def main():
             "Write every question in English and in German: question/options/explanation are English, "
             "question_de/options_de/explanation_de are the same question in natural German (not a stiff "
             "translation), with options_de in exactly the same order as options. Avoid wordplay that only "
-            "works in one language."
+            "works in one language.\n"
+            f"Rate each question's {DIFFICULTY_SCALE}."
         )
         if existing:
             prompt += "\n\nThese questions already exist, do not repeat them:\n" + "\n".join(f"- {q}" for q in existing)
 
-        questions = ask_claude(claude, prompt)
+        questions = ask_claude(claude, prompt, SCHEMA, "questions")
         if questions is None:
             print(f"{cat}: failed")
             continue
@@ -151,12 +197,13 @@ def main():
             rows.append((cat, q["question"], json.dumps([q["options"][j] for j in order]),
                          order.index(q["answer_index"]), q["explanation"].strip(),
                          q["question_de"].strip(), json.dumps([q["options_de"][j] for j in order]),
-                         q["explanation_de"].strip(), q["source"].strip(), url if link_exists(url) else ""))
+                         q["explanation_de"].strip(), q["source"].strip(), url if link_exists(url) else "",
+                         q["difficulty"]))
         with closing(db()) as con, con:
             con.executemany(
-                "INSERT INTO questions(category, question, options, answer_index, explanation,"
-                " question_de, options_de, explanation_de, source, source_url) VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
-        print(f"{cat}: added {len(rows)} ({sum(1 for r in rows if r[-1])} with a working link)")
+                "INSERT INTO questions(category, question, options, answer_index, explanation, question_de,"
+                " options_de, explanation_de, source, source_url, difficulty) VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+        print(f"{cat}: added {len(rows)} ({sum(1 for r in rows if r[-2])} with a working link)")
 
 
 if __name__ == "__main__":
