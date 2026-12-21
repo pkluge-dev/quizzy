@@ -1,0 +1,22 @@
+import os
+import sqlite3
+
+DB_PATH = os.environ.get("DB_PATH", "data/quiz.db")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS questions(
+  id INTEGER PRIMARY KEY, category TEXT NOT NULL, question TEXT NOT NULL,
+  options TEXT NOT NULL, answer_index INTEGER NOT NULL, explanation TEXT NOT NULL,
+  ups INTEGER NOT NULL DEFAULT 0, downs INTEGER NOT NULL DEFAULT 0, skips INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS plays(
+  player TEXT NOT NULL, question_id INTEGER NOT NULL, result TEXT NOT NULL,
+  ts DATETIME DEFAULT CURRENT_TIMESTAMP);
+"""
+
+
+def db():
+    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+    con = sqlite3.connect(DB_PATH)
+    con.row_factory = sqlite3.Row
+    con.executescript(SCHEMA)
+    return con

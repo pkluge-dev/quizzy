@@ -7,9 +7,9 @@ os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.main import db  # noqa: E402
+from app.db import db  # noqa: E402
 from app.main import app  # noqa: E402
-from generate import parse_config  # noqa: E402
+from generate import parse_config, valid  # noqa: E402
 
 c = TestClient(app)
 
@@ -52,6 +52,10 @@ assert c.get("/api/question?player=b&category=Nope").status_code == 404
 
 d, cats = parse_config("# Directions\nBe fun.\n# Categories\n- Geo\n- Music\n")
 assert cats == ["Geo", "Music"] and "Be fun." in d and "Geo" not in d
+
+good = {"question": "Q", "options": ["a", "b", "c"], "answer_index": 2, "explanation": "e"}
+assert valid(good)
+assert not valid({**good, "answer_index": 3}) and not valid({**good, "options": ["a", "a"]}) and not valid({"question": "Q"})
 
 assert c.get("/").status_code == 200
 print("ok")

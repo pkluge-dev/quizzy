@@ -1,28 +1,32 @@
-"""Generate quiz questions with Claude Haiku from quiz_config.md and add them to the database.
+"""Generate quiz questions with Claude Haiku via the Claude CLI (your own logged-in account)
+and add them to the database. Standard library only: run it on the server, not in the container.
 
-Usage: python generate.py [--per-category 10] [--config quiz_config.md]
-Needs ANTHROPIC_API_KEY in the environment.
+Usage: python3 generate.py [--per-category 10] [--config quiz_config.md]
+Needs the `claude` CLI installed and logged in (run `claude` once and /login).
 """
 import argparse
 import json
 import random
+import shutil
+import subprocess
 from contextlib import closing
 
-import anthropic
-from pydantic import BaseModel
+from app.db import db
 
-from app.main import db
-
-
-class Question(BaseModel):
-    question: str
-    options: list[str]
-    answer_index: int
-    explanation: str
-
-
-class Batch(BaseModel):
-    questions: list[Question]
+SCHEMA = {
+    "type": "object",
+    "properties": {"questions": {"type": "array", "items": {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string"},
+            "options": {"type": "array", "items": {"type": "string"}},
+            "answer_index": {"type": "integer"},
+            "explanation": {"type": "string"},
+        },
+        "required": ["question", "options", "answer_index", "explanation"],
+    }}},
+    "required": ["questions"],
+}
 
 
 def parse_config(text):
@@ -42,7 +46,27 @@ def parse_config(text):
 
 
 def valid(q):
-    return 2 <= len(q.options) <= 6 and len(set(q.options)) == len(q.options) and 0 <= q.answer_index < len(q.options)
+    opts, i = q.get("options"), q.get("answer_index")
+    return (isinstance(q.get("question"), str) and isinstance(q.get("explanation"), str)
+            and isinstance(opts, list) and 2 <= len(opts) <= 6 and len(set(opts)) == len(opts)
+            and isinstance(i, int) and 0 <= i < len(opts))
+
+
+def ask_claude(claude, prompt):
+    """Returns the list of questions, or None if the CLI call failed."""
+    proc = subprocess.run(
+        [claude, "-p", "--model", "haiku", "--output-format", "json", "--json-schema", json.dumps(SCHEMA)],
+        input=prompt, capture_output=True, text=True, encoding="utf-8",
+    )
+    try:
+        out = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        print(proc.stderr or proc.stdout)
+        return None
+    if out.get("is_error") or not isinstance(out.get("structured_output"), dict):
+        print(out.get("result"))
+        return None
+    return out["structured_output"].get("questions") or []
 
 
 def main():
@@ -51,12 +75,14 @@ def main():
     ap.add_argument("--config", default="quiz_config.md")
     args = ap.parse_args()
 
+    claude = shutil.which("claude")
+    if not claude:
+        raise SystemExit("`claude` CLI not found: install Claude Code and log in first.")
     with open(args.config, encoding="utf-8") as f:
         directions, cats = parse_config(f.read())
     if not cats:
         raise SystemExit("No categories found: add '- Category' lines under a '# Categories' heading.")
 
-    client = anthropic.Anthropic()
     for cat in cats:
         with closing(db()) as con:
             existing = [r[0] for r in con.execute("SELECT question FROM questions WHERE category=?", (cat,))]
@@ -70,31 +96,22 @@ def main():
         if existing:
             prompt += "\n\nThese questions already exist, do not repeat them:\n" + "\n".join(f"- {q}" for q in existing)
 
-        try:
-            resp = client.messages.parse(
-                model="claude-haiku-5-5",
-                max_tokens=16000,
-                messages=[{"role": "user", "content": prompt}],
-                output_format=Batch,
-            )
-        except (anthropic.APIError, ValueError) as e:
-            print(f"{cat}: failed ({e})")
-            continue
-        if resp.stop_reason == "refusal" or resp.parsed_output is None:
-            print(f"{cat}: no usable output (stop_reason={resp.stop_reason})")
+        questions = ask_claude(claude, prompt)
+        if questions is None:
+            print(f"{cat}: failed")
             continue
 
         added = 0
         with closing(db()) as con, con:
-            for q in resp.parsed_output.questions:
-                if not valid(q) or q.question in existing:
+            for q in questions:
+                if not valid(q) or q["question"] in existing:
                     continue
-                correct = q.options[q.answer_index]
-                opts = q.options[:]
+                correct = q["options"][q["answer_index"]]
+                opts = q["options"][:]
                 random.shuffle(opts)  # models like to put the right answer first
                 con.execute(
                     "INSERT INTO questions(category, question, options, answer_index, explanation) VALUES (?,?,?,?,?)",
-                    (cat, q.question, json.dumps(opts), opts.index(correct), q.explanation),
+                    (cat, q["question"], json.dumps(opts), opts.index(correct), q["explanation"]),
                 )
                 added += 1
         print(f"{cat}: added {added}")

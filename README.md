@@ -4,14 +4,22 @@ A small private quiz for friends and family. FastAPI + SQLite + one HTML page, b
 
 ## Setup
 
-1. `cp .env.example .env` and fill in:
-   - `ANTHROPIC_API_KEY`: from console.anthropic.com (used only for generating questions).
-   - `TUNNEL_TOKEN`: Cloudflare Zero Trust → Networks → Tunnels → Create tunnel (cloudflared) → copy the token.
-     In the tunnel's *Public hostname*, point your hostname to `http://app:8000`.
-2. `docker compose up -d --build`
-3. Generate questions (edit `quiz_config.md` first: directions + categories):
-   `docker compose exec app python generate.py --per-category 10`
-   Run it again any time to add more; it tells the model which questions already exist.
+1. `docker compose up -d --build` (app listens on port 8000)
+2. In your existing Cloudflare tunnel (Zero Trust → Networks → Tunnels → your tunnel → Public hostname), add a hostname
+   pointing to the app: `http://localhost:8000` if cloudflared runs directly on the server,
+   or `http://<server-LAN-IP>:8000` if cloudflared runs in its own Docker container.
+3. Generate questions with your own Claude account. On the server (outside Docker), with the
+   [Claude CLI](https://code.claude.com) installed and logged in (`claude`, then `/login`), in this folder:
+   `python3 generate.py --per-category 10`
+   Edit `quiz_config.md` first (directions + categories). It uses Haiku, needs only Python's standard library,
+   and writes to `data/quiz.db`, the same file the container reads. Run it again any time to add more;
+   it tells the model which questions already exist.
+
+## Data
+
+Everything is in one SQLite file, `data/quiz.db`: table `questions` (category, question, options, correct index,
+explanation, 👍/👎/skip counts) and table `plays` (who answered which question, right/wrong/skip, when).
+Back it up by copying the file.
 
 **Keep it private:** the app has no login. Put a Cloudflare Access application (Zero Trust → Access → Applications,
 "One-time PIN" with your family's emails) in front of the hostname.
