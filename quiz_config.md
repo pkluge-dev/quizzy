@@ -34,3 +34,5 @@
 - Germany
 - Classical Music
 - engineering 
+- Curiosities
+- finance and stock market
