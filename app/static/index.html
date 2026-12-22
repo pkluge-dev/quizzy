@@ -150,7 +150,7 @@
     <ol id="history"></ol>
     <button class="ghost hold" id="reset" data-t="reset"></button>
   </details>
-  <button class="ghost" id="more"></button>
+  <button class="ghost hold" id="more"></button>
 </main>
 
 <script>
@@ -190,13 +190,13 @@ const T = {
         hist: "Last 5 questions", right: "Right! 🎉", wrong: "Not quite 😬", nothing: "Nothing yet.",
         answer: "Answer", source: "Source", difficulty: "Hard questions", levels: ["", "Easy", "Medium", "Hard"],
         reset: "Hold to reset answered questions",
-        more: "➕ Add 100 new questions", adding: "Adding 100 questions… (about 30 min)" },
+        more: "➕ Hold to add 100 new questions", adding: "Adding 100 questions… (about 30 min)" },
   de: { stats: (d, t) => `${d} von ${t} erledigt`, skip: "Halten zum Überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
         open: "In Claude öffnen", next: "Nächste Frage →", cats: "Kategorien", catsHint: "· keine gewählt = alle",
         hist: "Letzte 5 Fragen", right: "Richtig! 🎉", wrong: "Leider falsch 😬", nothing: "Noch nichts.",
         answer: "Antwort", source: "Quelle", difficulty: "Schwere Fragen", levels: ["", "Leicht", "Mittel", "Schwer"],
         reset: "Halten, um beantwortete Fragen zurückzusetzen",
-        more: "➕ 100 neue Fragen hinzufügen", adding: "Füge 100 Fragen hinzu … (ca. 30 Min.)" },
+        more: "➕ Halten, um 100 neue Fragen hinzuzufügen", adding: "Füge 100 Fragen hinzu … (ca. 30 Min.)" },
 };
 let lang = localStorage.getItem("lang") || (navigator.language.startsWith("de") ? "de" : "en");
 
@@ -435,10 +435,10 @@ setLang(lang);
 loadCategories().catch(() => {});
 load();
 checkGenerate().catch(() => {});
-$("more").onclick = async () => {
+holdButton($("more"), async () => {
   await api("/api/generate", {}).catch(() => {});  // 409 = already running: just show that
   checkGenerate();
-};
+});
 </script>
 </body>
 </html>
