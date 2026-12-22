@@ -1,7 +1,7 @@
 """Generate quiz questions with Claude Haiku via the Claude CLI (your own logged-in account)
 and add them to the database. Standard library only: run it on the server, not in the container.
 
-Usage: python3 generate.py [--per-category 10] [--config quiz_config.md]
+Usage: python3 generate.py [--per-category 10 | --total 100] [--config quiz_config.md]
        python3 generate.py --rate        # give a difficulty to questions that don't have one yet
        python3 generate.py --fix-links   # look up a working source link for questions without one
 Haiku may use web search and web fetch (nothing else) to find sources; new questions without a
@@ -207,6 +207,7 @@ def fix_links(claude, batch_size=10):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-category", type=int, default=10)
+    ap.add_argument("--total", type=int, help="spread this many questions over all categories instead")
     ap.add_argument("--config", default="quiz_config.md")
     ap.add_argument("--rate", action="store_true", help="only rate the difficulty of unrated questions")
     ap.add_argument("--fix-links", action="store_true", help="only look up links for questions without one")
@@ -225,6 +226,8 @@ def main():
         directions, cats = parse_config(f.read())
     if not cats:
         raise SystemExit("No categories found: add '- Category' lines under a '# Categories' heading.")
+    if args.total:
+        args.per_category = -(-args.total // len(cats))  # rounded up
 
     for cat in cats:
         with closing(db()) as con:

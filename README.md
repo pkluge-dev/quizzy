@@ -16,6 +16,8 @@ For the homeserver with hourly auto-updates from GitHub, follow [deploy/README.m
    Edit `quiz_config.md` first (directions + categories). It uses Haiku, needs only Python's standard library,
    and writes to `data/quiz.db`, the same file the container reads. Run it again any time to add more;
    it tells the model which questions already exist.
+   Or press "Add 100 new questions" in the app: the server's cron job runs the same thing
+   (see [deploy/README.md](deploy/README.md)).
 
 New questions get a difficulty (easy / medium / hard) from Haiku. To rate questions that don't have one yet
 (e.g. ones generated before this existed), run `python3 generate.py --rate`.

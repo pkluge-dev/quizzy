@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.db import db
+from app.db import DB_PATH, db
 
 
 def weight(q, cat_score):
@@ -126,6 +126,42 @@ def answer(a: Answer):
     return {"correct": correct, "answer_index": q["answer_index"],
             "explanation": {lang: localized(q, lang)[2] for lang in LANGS},
             "source": q["source"], "source_url": q["source_url"]}
+
+
+@app.get("/api/stats")
+def stats(player: str = Query(..., min_length=1, max_length=40)):
+    with closing(db()) as con:
+        done = con.execute("SELECT COUNT(DISTINCT question_id) FROM plays WHERE player=?", (player,)).fetchone()[0]
+        total = con.execute("SELECT COUNT(*) FROM questions").fetchone()[0]
+    return {"done": done, "total": total}
+
+
+# The Claude CLI and its login live on the host, not in this container: the app only leaves a request file
+# in data/, and deploy/generate-requests.sh (cron on the host) runs generate.py and marks it running.
+GENERATE_REQUEST = os.path.join(os.path.dirname(DB_PATH), "generate-request")
+GENERATE_RUNNING = os.path.join(os.path.dirname(DB_PATH), "generate.running")
+
+
+def generating():
+    return os.path.exists(GENERATE_REQUEST) or os.path.exists(GENERATE_RUNNING)
+
+
+@app.get("/api/generate")
+def generate_status():
+    return {"busy": generating()}
+
+
+@app.post("/api/generate")
+def generate():
+    # One run at a time, 100 questions each, so a stray tap can't burn through the Claude usage limit.
+    try:
+        if os.path.exists(GENERATE_RUNNING):
+            raise FileExistsError
+        with open(GENERATE_REQUEST, "x") as f:
+            f.write("100")
+    except FileExistsError:
+        raise HTTPException(409, "Already adding questions")
+    return {"busy": True}
 
 
 class Player(BaseModel):

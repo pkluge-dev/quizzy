@@ -95,6 +95,7 @@
   #history li:first-child { border-top: none; }
   #history small { display: block; color: var(--muted); margin-top: 2px; }
   #reset { margin-top: 8px; }
+  #more { margin-top: 12px; }
 
   @keyframes pop { from { opacity: 0; transform: translateY(6px); } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -108,7 +109,7 @@
       <span class="lang" role="group" aria-label="Language / Sprache">
         <button data-lang="en">EN</button><button data-lang="de">DE</button>
       </span>
-      <span class="chip"><span data-t="score"></span> <b id="score">0 / 0</b></span>
+      <span class="chip" id="score"></span>
     </span>
   </header>
 
@@ -149,6 +150,7 @@
     <ol id="history"></ol>
     <button class="ghost hold" id="reset" data-t="reset"></button>
   </details>
+  <button class="ghost" id="more"></button>
 </main>
 
 <script>
@@ -183,16 +185,18 @@ Speichere nichts aus diesem Chat in deiner Erinnerung über mich.`,
 };
 
 const T = {
-  en: { score: "Score", skip: "Hold to skip", good: "Good question", bad: "Bad question", share: "Share to Claude",
+  en: { stats: (d, t) => `${d} of ${t} done`, skip: "Hold to skip", good: "Good question", bad: "Bad question", share: "Share to Claude",
         open: "Open in Claude", next: "Next question →", cats: "Categories", catsHint: "· none picked = all",
         hist: "Last 5 questions", right: "Right! 🎉", wrong: "Not quite 😬", nothing: "Nothing yet.",
         answer: "Answer", source: "Source", difficulty: "Hard questions", levels: ["", "Easy", "Medium", "Hard"],
-        reset: "Hold to reset answered questions" },
-  de: { score: "Punkte", skip: "Halten zum Überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
+        reset: "Hold to reset answered questions",
+        more: "➕ Add 100 new questions", adding: "Adding 100 questions… (about 30 min)" },
+  de: { stats: (d, t) => `${d} von ${t} erledigt`, skip: "Halten zum Überspringen", good: "Gute Frage", bad: "Schlechte Frage", share: "Mit Claude teilen",
         open: "In Claude öffnen", next: "Nächste Frage →", cats: "Kategorien", catsHint: "· keine gewählt = alle",
         hist: "Letzte 5 Fragen", right: "Richtig! 🎉", wrong: "Leider falsch 😬", nothing: "Noch nichts.",
         answer: "Antwort", source: "Quelle", difficulty: "Schwere Fragen", levels: ["", "Leicht", "Mittel", "Schwer"],
-        reset: "Halten, um beantwortete Fragen zurückzusetzen" },
+        reset: "Halten, um beantwortete Fragen zurückzusetzen",
+        more: "➕ 100 neue Fragen hinzufügen", adding: "Füge 100 Fragen hinzu … (ca. 30 Min.)" },
 };
 let lang = localStorage.getItem("lang") || (navigator.language.startsWith("de") ? "de" : "en");
 
@@ -204,7 +208,7 @@ if (!player) {
   player = crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36);
   localStorage.setItem("player", player);
 }
-let q = null, last = null, right = 0, total = 0;
+let q = null, last = null, stats = null;
 let chosen = JSON.parse(localStorage.getItem("categories") || "[]");
 // Slider: % chance that the next question is a hard one (the rest shifts from easy to medium). Applies
 // from the next question.
@@ -227,6 +231,26 @@ async function api(path, body) {
   const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
   return res.json();
+}
+
+// Header: how many questions this device has answered or skipped, of all there are.
+function renderStats() { if (stats) $("score").textContent = T[lang].stats(stats.done, stats.total); }
+async function loadStats() {
+  stats = await api("/api/stats?" + new URLSearchParams({ player }));
+  renderStats();
+}
+
+// "Add 100 questions": the server runs the generator (takes a while); new ones appear as each category finishes.
+let genBusy = false, genTimer = null;
+function renderMore() {
+  $("more").disabled = genBusy;
+  $("more").textContent = genBusy ? T[lang].adding : T[lang].more;
+}
+async function checkGenerate() {
+  genBusy = (await api("/api/generate")).busy;
+  renderMore(); loadStats();
+  clearTimeout(genTimer);
+  if (genBusy) genTimer = setTimeout(checkGenerate, 60000);
 }
 
 async function loadCategories() {
@@ -316,8 +340,7 @@ async function choose(i) {
   buttons.forEach(b => b.disabled = true);
   last = await api("/api/answer", { player, question_id: q.id, choice: i });
   buttons.forEach((b, j) => b.classList.add(j === last.answer_index ? "right" : j === i ? "wrong" : "dim"));
-  total++; if (last.correct) right++;
-  $("score").textContent = `${right} / ${total}`;
+  loadStats();
   $("result").classList.toggle("bad", !last.correct);
   renderResult();
   showVote("none");
@@ -347,7 +370,7 @@ function setLang(l) {
     b.classList.toggle("on", b.dataset.lang === l);
     b.setAttribute("aria-pressed", b.dataset.lang === l);
   });
-  renderQuestion(); renderResult(); renderHistory();
+  renderQuestion(); renderResult(); renderHistory(); renderStats(); renderMore();
 }
 
 $("difficulty").value = hard;
@@ -376,11 +399,11 @@ function holdButton(btn, action) {
   ["pointerup", "pointerleave", "pointercancel", "keyup", "blur"].forEach(ev => btn.addEventListener(ev, cancel));
   btn.addEventListener("contextmenu", e => e.preventDefault());  // no long-press menu on phones
 }
-holdButton($("skip"), async () => { await vote("skip"); load(); });
+holdButton($("skip"), async () => { await vote("skip"); load(); loadStats(); });
 // Forgets which questions this device has answered (and its history); shared votes stay.
 holdButton($("reset"), async () => {
   await api("/api/reset", { player });
-  right = total = 0; $("score").textContent = "0 / 0";
+  loadStats();
   loadHistory();
 });
 // 👍/👎 can be changed any time; tapping the picked one again takes the vote back.
@@ -411,6 +434,11 @@ $("share").onclick = async () => {
 setLang(lang);
 loadCategories().catch(() => {});
 load();
+checkGenerate().catch(() => {});
+$("more").onclick = async () => {
+  await api("/api/generate", {}).catch(() => {});  // 409 = already running: just show that
+  checkGenerate();
+};
 </script>
 </body>
 </html>

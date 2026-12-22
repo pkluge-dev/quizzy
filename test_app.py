@@ -17,7 +17,7 @@ old.close()
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import db  # noqa: E402
-from app.main import app, level_chances, pick_level  # noqa: E402
+from app.main import GENERATE_REQUEST, GENERATE_RUNNING, app, level_chances, pick_level  # noqa: E402
 from generate import is_duplicate, keywords, link_exists, parse_config, valid  # noqa: E402
 
 c = TestClient(app)
@@ -75,6 +75,19 @@ c.post("/api/answer", json={"player": "r", "question_id": q["id"], "choice": 0})
 assert c.post("/api/reset", json={"player": "r"}).json()["ok"]
 assert c.get("/api/history?player=r").json() == [] and len(c.get("/api/history?player=a").json()) == 2
 assert thumbs(q["id"]) == (1, 0)
+
+# counter: distinct questions this player answered or skipped, of all questions
+assert c.get("/api/stats?player=a").json() == {"done": 2, "total": 2}
+assert c.get("/api/stats?player=r").json() == {"done": 0, "total": 2}
+
+# generate: leaves one request for the host; a second tap while one is pending or running is refused
+assert c.get("/api/generate").json() == {"busy": False}
+assert c.post("/api/generate").json() == {"busy": True}
+assert c.post("/api/generate").status_code == 409
+os.rename(GENERATE_REQUEST, GENERATE_RUNNING)  # what the host script does
+assert c.post("/api/generate").status_code == 409 and c.get("/api/generate").json() == {"busy": True}
+os.remove(GENERATE_RUNNING)
+assert c.get("/api/generate").json() == {"busy": False}
 
 # category filter
 with db() as con:

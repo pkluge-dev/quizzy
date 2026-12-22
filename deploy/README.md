@@ -33,6 +33,11 @@ until a newer commit arrives. A cron job runs it every hour, so everything pushe
    30 * * * * flock -n /tmp/quizzy-update.lock $HOME/quizzy/deploy/update.sh >> $HOME/quizzy-update.log 2>&1
    ```
    To check what happened, run `tail ~/quizzy-update.log`.
+   For the app's "Add 100 new questions" button, also add (it runs `generate.py` on the host, since the
+   `claude` CLI and its login live there, not in the container):
+   ```
+   * * * * * flock -n /tmp/quizzy-generate.lock $HOME/quizzy/deploy/generate-requests.sh >> $HOME/quizzy-generate.log 2>&1
+   ```
 4. **Cloudflare:** in the tunnel's *Public hostname*, point your hostname at `HTTP` → `quizzy:8080`.
    Add a Cloudflare Access application for that hostname (allowed: your friends' and family's emails), since the
    app has no login of its own.
